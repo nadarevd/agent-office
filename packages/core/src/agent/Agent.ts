@@ -100,8 +100,7 @@ export class Agent {
         // Trim low-importance memories when buffer exceeds limit
         const limit = this.config.memory.shortTermLimit || 50;
         if (this.memories.length > limit) {
-            this.memories.sort((a, b) => b.importance - a.importance);
-            this.memories = this.memories.slice(0, limit);
+            this.memories = this.memories.slice(-limit);
         }
     }
 
@@ -153,7 +152,7 @@ ${memoryStr}
 
 You must decide your next action. Reply ONLY with a JSON object:
 {
-  "thought": "your brief inner monologue (max 30 words)",
+  "thought": "public progress update or reply for Denis (max 30 words)",
   "action": "work" | "talk" | "idle" | "use_tool",
   "target": "agent name if talking, or tool name if using tool",
   "message": "what you say if action is talk",

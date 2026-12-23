@@ -9,14 +9,14 @@ export class OllamaAdapter implements InferenceAdapter {
     async complete(request: CompletionRequest): Promise<CompletionResponse> {
         const start = Date.now();
         const response = await fetch(`${this.baseUrl}/api/chat`, {
-            method: 'POST',
+            method: 'POST', signal: AbortSignal.timeout(120000), redirect:'error',
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({
                 model: request.model,
                 messages: request.messages,
                 stream: false,
                 tools: request.tools,
-                options: { temperature: request.temperature }
+                options: { num_ctx: 4096, num_predict: 768, temperature: request.temperature }
             })
         });
 
@@ -48,7 +48,7 @@ export class OllamaAdapter implements InferenceAdapter {
 
     async *stream(request: CompletionRequest): AsyncIterable<string> {
         const response = await fetch(`${this.baseUrl}/api/chat`, {
-            method: 'POST',
+            method: 'POST', signal: AbortSignal.timeout(120000), redirect:'error',
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({ ...request, stream: true })
         });

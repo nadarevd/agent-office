@@ -1,3 +1,4 @@
+import { resolve } from 'node:path';
 import express from 'express';
 import { Server } from 'colyseus';
 import { createServer } from 'http';
@@ -6,6 +7,8 @@ import { OfficeRoom } from './rooms/OfficeRoom';
 // Setup Express
 const app = express();
 app.use(express.json());
+app.use(express.static(resolve(__dirname,'../../ui/dist')));
+app.get('/healthz', (_req,res)=>res.json({ok:true}));
 
 // Basic REST API for Office Management
 app.get('/api/offices', (req, res) => {
@@ -42,7 +45,11 @@ const colyseusServer = new Server({
 colyseusServer.define('office', OfficeRoom);
 
 // Start listening
-const PORT = Number(process.env.PORT || 3000);
-colyseusServer.listen(PORT).then(() => {
+const PORT = Number(process.env.PORT || 4187);
+const origin = process.env.OFFICE_ORIGIN || 'http://127.0.0.1:'+PORT;
+httpServer.prependListener('upgrade', (req,socket) => {
+    if (req.headers.origin !== origin) socket.destroy();
+});
+colyseusServer.listen(PORT, '127.0.0.1').then(() => {
     console.log(`[Server] AgentOffice Engine listening on ws://localhost:${PORT}`);
 });

@@ -62,6 +62,9 @@ export class MemoryStore {
             );
         `);
 
+        await this.db.exec('CREATE INDEX IF NOT EXISTS memory_lookup ON memories(agent_id, timestamp)');
+        try { await this.db.exec('ALTER TABLE tasks ADD COLUMN result TEXT'); }
+        catch (e) { if (!String(e).includes('duplicate column')) throw e; }
         // Migration: add embedding column to existing databases
         try {
             await this.db.exec('ALTER TABLE memories ADD COLUMN embedding TEXT');
@@ -75,11 +78,12 @@ export class MemoryStore {
     // --- Embedding Generation ---
 
     private async generateEmbedding(text: string): Promise<number[] | null> {
+        if (!process.env.OFFICE_EMBED_MODEL) return null;
         try {
             const res = await fetch(`${this.ollamaUrl}/api/embeddings`, {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({ model: 'llama3.2:latest', prompt: text })
+                body: JSON.stringify({ model: process.env.OFFICE_EMBED_MODEL, prompt: text })
             });
             const data = await res.json();
             return data.embedding || null;
@@ -92,6 +96,7 @@ export class MemoryStore {
 
     async saveMemory(agentId: string, entry: MemoryEntry, sessionId?: string): Promise<void> {
         if (!this.db) return;
+        if (await this.db.get('SELECT 1 FROM memories WHERE agent_id=? AND timestamp=? AND content=?',[agentId,entry.timestamp,entry.content])) return;
         // Generate embedding for semantic search (async, non-blocking)
         let embeddingStr: string | null = null;
         if (entry.importance >= 0.5) {
@@ -113,10 +118,10 @@ export class MemoryStore {
     async loadMemories(agentId: string, limit: number = 20): Promise<MemoryEntry[]> {
         if (!this.db) return [];
         const rows = await this.db.all(
-            'SELECT content, type, timestamp, importance FROM memories WHERE agent_id = ? ORDER BY importance DESC, created_at DESC LIMIT ?',
+            'SELECT content, type, timestamp, importance FROM memories WHERE agent_id = ? ORDER BY timestamp DESC, id DESC LIMIT ?',
             [agentId, limit]
         );
-        return rows.map((r: any) => ({
+        return rows.reverse().map((r: any) => ({
             content: r.content,
             type: r.type,
             timestamp: r.timestamp,
@@ -161,12 +166,16 @@ export class MemoryStore {
 
     async getTasks(): Promise<any[]> {
         if (!this.db) return [];
-        return this.db.all('SELECT * FROM tasks ORDER BY created_at DESC LIMIT 50');
+        return this.db.all('SELECT * FROM tasks ORDER BY id DESC LIMIT 50');
     }
 
     async assignTask(taskId: number, agentId: string): Promise<void> {
         if (!this.db) return;
         await this.db.run('UPDATE tasks SET assigned_to = ?, status = ? WHERE id = ?', [agentId, 'in_progress', taskId]);
+    }
+
+    async report(id:number, status:string, result:string) {
+        await this.db?.run('UPDATE tasks SET status=?, result=? WHERE id=?',[status,result,id]);
     }
 
     async completeTask(taskId: number): Promise<void> {

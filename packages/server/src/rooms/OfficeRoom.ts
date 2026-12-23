@@ -1,7 +1,7 @@
 import { Room, Client } from 'colyseus';
 import { OfficeState } from '../schema/OfficeState';
 import { Agent, Office, OfficeConfig, ConversationMessage } from '@agent-office/core';
-import { OllamaAdapter } from '@agent-office/adapters';
+import {adapter,model,provider,data,knowledge} from '../runtime';
 import { ToolExecutor } from '../tools/ToolExecutor';
 import { MemoryStore } from '../memory/MemoryStore';
 
@@ -30,7 +30,8 @@ export class OfficeRoom extends Room<OfficeState> {
     private demoTickCount = 0;
     private coreAgents: Map<string, Agent> = new Map();
     private thinkingLocks: Map<string, boolean> = new Map();
-    private ollamaAdapter = new OllamaAdapter('http://localhost:11434');
+    private steps = new Set<string>();
+    private running = new Set<string>();
     private hireCount = 0; // Counter for generating unique IDs
     private toolExecutor = new ToolExecutor();
     private memoryStore = new MemoryStore();
@@ -66,10 +67,11 @@ export class OfficeRoom extends Room<OfficeState> {
 
     async onCreate(options: any) {
         OfficeRoom.activeRoom = this;
+        this.autoDispose = false;
         this.setState(new OfficeState());
 
         // Initialize memory store
-        await this.memoryStore.initialize();
+        await this.memoryStore.initialize(data+'/office-memory.db');
 
         const config: OfficeConfig = {
             name: options.name || 'Startup HQ',
@@ -90,8 +92,8 @@ export class OfficeRoom extends Room<OfficeState> {
             const coreAgent = new Agent({
                 id, name, role, avatar: 'sprite.png',
                 inference: {
-                    provider: 'ollama',
-                    model: 'llama3.2:latest',
+                    provider: provider as 'ollama' | 'openai',
+                    model,
                     systemPrompt: `You are ${name}, a ${role} in a virtual office. Be social, do your work, and collaborate with colleagues. Keep thoughts SHORT.`,
                 },
                 personality: {
@@ -101,7 +103,6 @@ export class OfficeRoom extends Room<OfficeState> {
                     breakFrequency: 120
                 },
                 capabilities: [
-                    { name: 'code_execute', description: 'Execute JavaScript code' },
                     { name: 'web_search', description: 'Search the web for information' },
                     { name: 'write_note', description: 'Write a note or memo' },
                     { name: 'create_task', description: 'Create a task and assign it to yourself or another agent' },
@@ -110,7 +111,7 @@ export class OfficeRoom extends Room<OfficeState> {
                 memory: { shortTermLimit: 50 }
             });
 
-            coreAgent.setInferenceAdapter(this.ollamaAdapter);
+            coreAgent.setInferenceAdapter(adapter);
             await coreAgent.initialize();
 
             // Load persistent memories from previous sessions
@@ -124,8 +125,8 @@ export class OfficeRoom extends Room<OfficeState> {
             this.thinkingLocks.set(id, false);
         };
 
-        await setupCoreAgent('alice', 'Alice', 'Engineer', 10, 10);
-        await setupCoreAgent('bob', 'Bob', 'Product Manager', 20, 15);
+        await setupCoreAgent('alice', 'Alice', 'Engineer', 8, 17);
+        await setupCoreAgent('bob', 'Bob', 'Product Manager', 10, 22);
         this.rebuildRelationshipGraph();
         const savedLayout = await this.memoryStore.loadLayout('default');
         this.currentLayout = Array.isArray(savedLayout) ? savedLayout : [];
@@ -137,7 +138,8 @@ export class OfficeRoom extends Room<OfficeState> {
         });
 
         this.onMessage('chat', (client, message) => {
-            console.log(`Chat from ${client.sessionId}: ${message.text}`);
+            if(typeof message?.text !== 'string' || !message.text.trim() || message.text.length>1500) return;
+            this.coreAgents.forEach(a=>a.receiveMessage({from:'Denis',to:a.config.name,content:message.text,timestamp:new Date().toISOString()}));
             this.broadcast('chat', { sender: 'User', text: message.text });
         });
 
@@ -152,39 +154,48 @@ export class OfficeRoom extends Room<OfficeState> {
             this.applyChaosEvent(eventName);
         });
 
-        // UI-driven task assignment
-        this.onMessage('assign-task', (client, message) => {
-            const { title, agentId } = message;
-            console.log(`[TaskBoard] Assigning "${title}" to ${agentId || 'auto'}`);
-
-            // Pick agent: explicit or auto-assign to least busy
-            const targetId = agentId || this.autoAssignAgent();
-            const agent = this.coreAgents.get(targetId);
-            const agentState = this.state.agents.get(targetId);
-
-            if (agent && agentState) {
-                agent.currentTask = title;
-                agentState.currentTask = title;
-                agentState.action = 'work';
-
-                // Persist task
-                this.memoryStore.createTask(title, targetId);
-
-                this.broadcast('chat', {
-                    sender: 'System',
-                    text: `📋 Task "${title}" assigned to ${agentState.name}`
-                });
-
-                this.broadcast('task-update', {
-                    agentId: targetId,
-                    agentName: agentState.name,
-                    task: title,
-                    status: 'in_progress'
-                });
+        this.onMessage('sync',async client=>{
+            client.send('tasks-sync',await this.memoryStore.getTasks());
+            client.send('runtime',{model,provider});
+        });
+        this.onMessage('step',()=>{
+            if(model && !this.running.size && !this.steps.size) this.steps=new Set(this.coreAgents.keys());
+        });
+        this.onMessage('assign-task', async (client,message)=>{
+            const title=message?.title;
+            const id=message?.agentId || this.autoAssignAgent();
+            const agent=this.coreAgents.get(id), state=this.state.agents.get(id);
+            if (!agent || !state || typeof title!=='string' || !title.trim() || title.length>1500) return;
+            if (!model || this.running.has(id) || this.thinkingLocks.get(id) || (provider==='ollama' && (this.running.size || Array.from(this.thinkingLocks.values()).some(Boolean)))) {
+                client.send('refused',{title,reason:model?'Busy. Retry when idle.':'Configure a model first.'}); return;
+            }
+            this.running.add(id);
+            agent.currentTask=state.currentTask=title;
+            state.action='work';
+            let task=-1;
+            try {
+                task=await this.memoryStore.createTask(title,id);
+                await this.memoryStore.assignTask(task,id);
+                this.broadcast('tasks-sync',await this.memoryStore.getTasks());
+                const reply=await adapter.complete({model,messages:[
+                    {role:'system',content:'You are '+agent.config.name+', '+agent.config.role+'. Return a concise proposal for Denis. You cannot run code, access repositories or ship changes. Never claim you did. Project notes: '+knowledge()},
+                    {role:'user',content:JSON.stringify({past:agent.getRecentMemories(4),task:title})}
+                ]});
+                if(!reply.content.trim()) throw Error('Empty response');
+                await this.memoryStore.report(task,'review',reply.content);
+                const entry={type:'task_result' as const,content:(title+' — '+reply.content).slice(0,900),timestamp:new Date().toISOString(),importance:0.8};
+                agent.addMemory(entry);
+                await this.memoryStore.saveMemory(id,entry,this.sessionId);
+            } catch {
+                if(task>0) await this.memoryStore.report(task,'failed','Check provider, model, context size and connection.');
+            } finally {
+                this.running.delete(id);
+                agent.currentTask=state.currentTask='';
+                state.action='idle';
+                this.broadcast('tasks-sync',await this.memoryStore.getTasks());
             }
         });
 
-        // Save office layout from editor
         this.onMessage('save-layout', async (client, message) => {
             const layoutName = message.name || 'default';
             const layout = Array.isArray(message.layout) ? message.layout : [];
@@ -215,7 +226,9 @@ export class OfficeRoom extends Room<OfficeState> {
 
         // ─── AGENT THINK CYCLE ───
         this.coreAgents.forEach((coreAgent, id) => {
-            if (!this.thinkingLocks.get(id)) {
+            if (provider==='ollama' && (this.running.size || Array.from(this.thinkingLocks.values()).some(Boolean))) return;
+            if (!this.running.has(id) && !this.thinkingLocks.get(id) && this.steps.delete(id)) {
+                coreAgent.config.inference.systemPrompt = 'Team discussion. Tools: create_task, hire_agent, write_note. Answer Denis using a short status. '+knowledge();
                 this.thinkingLocks.set(id, true);
 
                 const agentState = this.state.agents.get(id);
@@ -232,15 +245,18 @@ export class OfficeRoom extends Room<OfficeState> {
                     }
                 });
 
+                const recentMessages=coreAgent.getUnreadMessages().slice(-4);
+                coreAgent.clearInbox();
                 coreAgent.think({
                     time: this.state.officeTime,
                     location: `${agentState.x},${agentState.y}`,
                     nearbyAgents,
                     currentTask: coreAgent.currentTask || null,
-                    recentMessages: coreAgent.getUnreadMessages(),
+                    recentMessages,
                     memories: coreAgent.getRecentMemories(5)
                 }).then(async (decision) => {
                     agentState.action = decision.action;
+                    if(decision.thought) this.broadcast('chat',{sender:coreAgent.config.name,text:decision.thought});
 
                     if (decision.thought) {
                         agentState.thought = decision.thought;
@@ -325,7 +341,7 @@ export class OfficeRoom extends Room<OfficeState> {
                             const hireParams = decision.toolCall.params;
                             const hireName = hireParams.name || ['Charlie', 'Diana', 'Eve', 'Frank', 'Grace'][this.hireCount % 5];
                             const hireRole = hireParams.role || 'Intern';
-                            const hireId = `hire_${this.hireCount}`;
+                            const hireId = `hire_${this.sessionId}_${this.hireCount}`;
 
                             if (this.hireCount < 5 && !this.coreAgents.has(hireId)) {
                                 // Spawn at office door (top-center), then walk to their desk
@@ -339,8 +355,8 @@ export class OfficeRoom extends Room<OfficeState> {
                                 const hireAgent = new Agent({
                                     id: hireId, name: hireName, role: hireRole, avatar: 'sprite.png',
                                     inference: {
-                                        provider: 'ollama',
-                                        model: 'llama3.2:latest',
+                                        provider: provider as 'ollama' | 'openai',
+                                        model,
                                         systemPrompt: `You are ${hireName}, a ${hireRole} who just joined the team at a virtual office. You were hired by ${coreAgent.config.name}. Be enthusiastic, helpful, and eager to learn. Introduce yourself to your colleagues. Keep thoughts SHORT.`,
                                     },
                                     personality: {
@@ -350,7 +366,6 @@ export class OfficeRoom extends Room<OfficeState> {
                                         breakFrequency: 90
                                     },
                                     capabilities: [
-                                        { name: 'code_execute', description: 'Execute JavaScript code' },
                                         { name: 'web_search', description: 'Search the web' },
                                         { name: 'write_note', description: 'Write a note' },
                                         { name: 'create_task', description: 'Create a task for the team' }
@@ -358,7 +373,7 @@ export class OfficeRoom extends Room<OfficeState> {
                                     memory: { shortTermLimit: 50 }
                                 });
 
-                                hireAgent.setInferenceAdapter(this.ollamaAdapter);
+                                hireAgent.setInferenceAdapter(adapter);
                                 await hireAgent.initialize();
                                 this.coreAgents.set(hireId, hireAgent);
                                 this.thinkingLocks.set(hireId, false);
@@ -417,16 +432,16 @@ export class OfficeRoom extends Room<OfficeState> {
                     }
 
                     // ─── PERSIST MEMORIES PERIODICALLY ───
-                    if (Math.random() < 0.3) {
+                    if (coreAgent.memories.length) {
                         const recentMemories = coreAgent.memories.slice(-3);
                         await this.memoryStore.saveMemories(id, recentMemories, this.sessionId);
                     }
 
-                    setTimeout(() => this.thinkingLocks.set(id, false), 15000);
+                    this.thinkingLocks.set(id, false);
 
                 }).catch(err => {
                     console.error(`Agent ${id} think error:`, err);
-                    setTimeout(() => this.thinkingLocks.set(id, false), 15000);
+                    this.thinkingLocks.set(id, false);
                 });
             }
         });

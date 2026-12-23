@@ -9,25 +9,8 @@ export function getColyseusRoom() {
     return activeRoom;
 }
 
-function resolveWsEndpoint(): string {
-    if (typeof window !== 'undefined') {
-        const queryWs = new URLSearchParams(window.location.search).get('ws');
-        if (queryWs && queryWs.trim()) {
-            window.localStorage.setItem('agent-office:ws-url', queryWs.trim());
-            return queryWs.trim();
-        }
-        const savedWs = window.localStorage.getItem('agent-office:ws-url');
-        if (savedWs && savedWs.trim()) return savedWs.trim();
-    }
-    const globalEndpoint = typeof window !== 'undefined'
-        ? (window as any).__AGENT_OFFICE_WS_URL as string | undefined
-        : undefined;
-    if (globalEndpoint && globalEndpoint.trim()) return globalEndpoint.trim();
-    if (typeof window !== 'undefined') {
-        const protocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
-        return `${protocol}//${window.location.hostname}:3000`;
-    }
-    return 'ws://localhost:3000';
+function resolveWsEndpoint() {
+    return (location.protocol==='https:'?'wss://':'ws://')+location.host;
 }
 
 export class OfficeScene extends Phaser.Scene {
@@ -65,7 +48,7 @@ export class OfficeScene extends Phaser.Scene {
             console.log("Phaser create() started");
             this.statusText = this.add.text(10, 10, 'Colyseus Sync: Connecting...', { color: '#ffffaa', fontSize: '14px' });
             this.statusText.setScrollFactor(0);
-            this.statusText.setDepth(100);
+            this.statusText.setVisible(false);
 
             let hasAnims = false;
 
@@ -276,7 +259,6 @@ export class OfficeScene extends Phaser.Scene {
                 g.fillCircle(x + 22, y + 38, 6);
 
                 // Label
-                this.add.text(x + 28, y - 6, label, { fontSize: '8px', color: '#a0a0c0' }).setOrigin(0.5);
             };
 
             drawWorkstation(64, 240, '💻 Alice\'s Desk', true);
@@ -412,8 +394,24 @@ export class OfficeScene extends Phaser.Scene {
             g.strokePath();
 
             this.cameras.main.setBackgroundColor('#16213e');
-            this.cameras.main.setZoom(2);
-            this.cameras.main.centerOn(gridSize / 2, gridSize / 2);
+            const cam = this.cameras.main;
+            const reset=()=>{
+                this.followTarget=null;
+                cam.setZoom(Math.max(.65,Math.min(2.4,Math.max(this.scale.width,this.scale.height)/640)));
+                cam.centerOn(this.scale.width<this.scale.height?145:320,310);
+            };
+            reset();
+            this.scale.on('resize',reset);
+            eventBus.addEventListener('zoom',e=>{
+                const d=(e as CustomEvent).detail;
+                if(!d) reset();
+                else cam.setZoom(Phaser.Math.Clamp(cam.zoom*d,Math.min(this.scale.width,this.scale.height)/640,4));
+            });
+            eventBus.addEventListener('locate',e=>{
+                const agent=this.agentSprites.get((e as CustomEvent).detail);
+                if(agent){cam.setZoom(2.5);cam.centerOn(agent.x,agent.y);this.followTarget=agent;}
+            });
+            reset();
             this.cameras.main.setBounds(0, 0, gridSize, gridSize);
             this.customLayoutLayer = this.add.container(0, 0);
             this.customLayoutLayer.setDepth(4);
@@ -441,6 +439,11 @@ export class OfficeScene extends Phaser.Scene {
             });
 
             this.input.on('pointermove', (pointer: Phaser.Input.Pointer) => {
+                if(pointer.isDown && !this.layoutEditMode){
+                    this.followTarget=null;
+                    cam.scrollX-=(pointer.x-pointer.prevPosition.x)/cam.zoom;
+                    cam.scrollY-=(pointer.y-pointer.prevPosition.y)/cam.zoom;
+                }
                 if (!this.layoutEditMode || !this.layoutDragItemId || !pointer.isDown) return;
                 const gx = Phaser.Math.Clamp(Math.round(pointer.worldX / 16), 2, 36);
                 const gy = Phaser.Math.Clamp(Math.round(pointer.worldY / 16), 2, 36);
@@ -508,6 +511,7 @@ export class OfficeScene extends Phaser.Scene {
             this.statusText.setText(`Colyseus Sync: Connecting to ${wsEndpoint}...`).setColor('#ffffaa');
             const client = new Colyseus.Client(wsEndpoint);
             this.room = await client.joinOrCreate('office');
+            this.room.onLeave(()=>{activeRoom=undefined;eventBus.dispatchEvent(new Event('offline'));});
 
             console.log("Room joined successfully!", this.room.sessionId);
             this.statusText.setText('Colyseus Sync: Connected (Waiting for state...)').setColor('#aaffaa');
@@ -515,7 +519,7 @@ export class OfficeScene extends Phaser.Scene {
             // Wait for the first actual state payload from the server before reading
             this.room.onStateChange.once((state: any) => {
                 activeRoom = this.room as Colyseus.Room<OfficeState>;
-                console.log("First state payload arrived!", state.toJSON());
+                eventBus.dispatchEvent(new Event('ready'));
                 console.log("Agents map size:", state.agents?.size);
                 this.statusText.setText('Colyseus Sync: Active!').setColor('#00ff00');
 
@@ -724,16 +728,11 @@ export class OfficeScene extends Phaser.Scene {
         // If following an agent, smoothly track them
         if (this.followTarget && !manualPan) {
             const cam = this.cameras.main;
-            const targetX = this.followTarget.x - cam.width / (2 * cam.zoom);
-            const targetY = this.followTarget.y - cam.height / (2 * cam.zoom);
+            const targetX = this.followTarget.x - cam.width / 2;
+            const targetY = this.followTarget.y - cam.height / 2;
             cam.scrollX += (targetX - cam.scrollX) * 0.08;
             cam.scrollY += (targetY - cam.scrollY) * 0.08;
         }
-        const cam = this.cameras.main;
-        const maxScrollX = Math.max(0, this.gridSize - cam.width / cam.zoom);
-        const maxScrollY = Math.max(0, this.gridSize - cam.height / cam.zoom);
-        cam.scrollX = Phaser.Math.Clamp(cam.scrollX, 0, maxScrollX);
-        cam.scrollY = Phaser.Math.Clamp(cam.scrollY, 0, maxScrollY);
     }
 
     private focusAgentTemporarily(agentId: string) {

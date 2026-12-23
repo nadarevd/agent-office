@@ -23,7 +23,7 @@ export class OpenAICompatibleAdapter implements InferenceAdapter {
         })) : undefined;
 
         const response = await fetch(`${this.baseUrl}/v1/chat/completions`, {
-            method: 'POST',
+            method: 'POST', signal: AbortSignal.timeout(120000), redirect:'error',
             headers: {
                 'Authorization': `Bearer ${this.apiKey}`,
                 'Content-Type': 'application/json'
@@ -32,7 +32,7 @@ export class OpenAICompatibleAdapter implements InferenceAdapter {
                 model: request.model,
                 messages: request.messages,
                 tools,
-                temperature: request.temperature
+                max_completion_tokens: 1024
             })
         });
 

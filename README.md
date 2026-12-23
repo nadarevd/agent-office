@@ -1,3 +1,5 @@
+> **Sheepjet edition** — Follow [SHEEPJET.md](SHEEPJET.md) for setup. The original documentation below describes upstream.
+
 # 🏢 AgentOffice
 
 **Self-growing AI teams in a pixel-art virtual office — powered by local LLMs.**
