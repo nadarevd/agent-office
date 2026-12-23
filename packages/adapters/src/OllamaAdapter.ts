@@ -15,6 +15,9 @@ export class OllamaAdapter implements InferenceAdapter {
                 model: request.model,
                 messages: request.messages,
                 stream: false,
+                // Reserve the short generation budget for the visible answer.
+                ...(/^qwen3\.5(:|$)/i.test(request.model) ? { think: false } : {}),
+                keep_alive: '30s',
                 tools: request.tools,
                 options: { num_ctx: 4096, num_predict: 768, temperature: request.temperature }
             })

@@ -1,7 +1,7 @@
-import React, { useState, useEffect } from 'react';
-import { getColyseusRoom } from './game/Game';
-import { eventBus } from './events';
-import './office.css';
+import React, { useState, useEffect } from "react";
+import { getColyseusRoom } from "./game/Game";
+import { eventBus } from "./events";
+import "./office.css";
 
 type Task = {
   id: number;
@@ -17,24 +17,24 @@ type Person = {
   currentTask: string;
   thought: string;
 };
-const tabs = ['Team', 'Tasks', 'Chat'];
+const tabs = ["Team", "Tasks", "Chat"];
 function signal(name: string, detail: unknown) {
   eventBus.dispatchEvent(new CustomEvent(name, { detail }));
 }
 
 export function App() {
-  const [tab, open] = useState('');
+  const [tab, open] = useState("");
   const [people, setPeople] = useState<Person[]>([]);
   const [tasks, setTasks] = useState<Task[]>([]);
   const [messages, setMessages] = useState<{ sender: string; text: string }[]>(
     [],
   );
-  const [status, setStatus] = useState('Connecting');
-  const [model, setModel] = useState('');
-  const [target, setTarget] = useState('');
-  const [warning, warn] = useState('');
-  const [draft, write] = useState('');
-  const [chat, say] = useState('');
+  const [status, setStatus] = useState("Connecting");
+  const [model, setModel] = useState("");
+  const [target, setTarget] = useState("");
+  const [warning, warn] = useState("");
+  const [draft, write] = useState("");
+  const [chat, say] = useState("");
   useEffect(() => {
     const refresh = () => {
       const room = getColyseusRoom();
@@ -46,39 +46,39 @@ export function App() {
     const ready = () => {
       const r = getColyseusRoom();
       if (!r) return;
-      setStatus('Live');
+      setStatus("Live");
       refresh();
-      r.onMessage('tasks-sync', setTasks);
-      r.onMessage('refused', (d) => {
+      r.onMessage("tasks-sync", setTasks);
+      r.onMessage("refused", (d) => {
         warn(d.reason);
         write(d.title);
       });
-      r.onMessage('task-update', () => r.send('sync'));
-      r.onMessage('runtime', (d) => setModel(d.model));
-      r.send('sync');
+      r.onMessage("task-update", () => r.send("sync"));
+      r.onMessage("runtime", (d) => setModel(d.model));
+      r.send("sync");
     };
-    const offline = () => setStatus('Reconnect');
+    const offline = () => setStatus("Reconnect");
     const receive = (e: Event) =>
       setMessages((m) => [...m.slice(-79), (e as CustomEvent).detail]);
     const key = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') open('');
+      if (e.key === "Escape") open("");
     };
     const focus = (e: Event) => {
       const a = (e as CustomEvent).detail;
       if (a) {
         setTarget(a.id);
-        open('Team');
+        open("Team");
       }
     };
     const events = {
       ready,
       offline,
-      'chat-message': receive,
-      'agent-focus': focus,
+      "chat-message": receive,
+      "agent-focus": focus,
     };
     for (const [k, v] of Object.entries(events))
       eventBus.addEventListener(k, v);
-    window.addEventListener('keydown', key);
+    window.addEventListener("keydown", key);
     ready();
     const timer = setInterval(refresh, 750);
     const timeout = setTimeout(() => {
@@ -87,31 +87,31 @@ export function App() {
     return () => {
       clearTimeout(timeout);
       clearInterval(timer);
-      window.removeEventListener('keydown', key);
+      window.removeEventListener("keydown", key);
       for (const [k, v] of Object.entries(events))
         eventBus.removeEventListener(k, v);
     };
   }, []);
-  const live = status === 'Live';
+  const live = status === "Live";
   return (
     <>
       <header>
         <strong>Sheepjet</strong>
         <button
-          disabled={status !== 'Reconnect'}
+          disabled={status !== "Reconnect"}
           onClick={() => location.reload()}
         >
-          {live ? model || 'No model' : status}
+          {live ? model || "No model" : status}
         </button>
       </header>
       <aside>
         {[1.25, 0, 0.8].map((n, i) => (
           <button
             key={n}
-            aria-label={['Zoom in', 'Recenter', 'Zoom out'][i]}
-            onClick={() => signal('zoom', n)}
+            aria-label={["Zoom in", "Recenter", "Zoom out"][i]}
+            onClick={() => signal("zoom", n)}
           >
-            {['+', '◎', '−'][i]}
+            {["+", "◎", "−"][i]}
           </button>
         ))}
       </aside>
@@ -120,7 +120,7 @@ export function App() {
           <button
             key={t}
             aria-pressed={t === tab}
-            onClick={() => open(t === tab ? '' : t)}
+            onClick={() => open(t === tab ? "" : t)}
           >
             {t}
           </button>
@@ -130,18 +130,18 @@ export function App() {
         <section aria-label={tab}>
           <div className="heading">
             <strong>{tab}</strong>
-            <button aria-label="Close" onClick={() => open('')}>
+            <button aria-label="Close" onClick={() => open("")}>
               ×
             </button>
           </div>
-          {tab === 'Team' &&
+          {tab === "Team" &&
             people.map((a) => (
               <article key={a.id}>
                 <button
                   className="link"
                   onClick={() => {
-                    signal('locate', a.id);
-                    open('');
+                    signal("locate", a.id);
+                    open("");
                   }}
                 >
                   {a.name} ↗
@@ -151,31 +151,46 @@ export function App() {
                 <button
                   onClick={() => {
                     setTarget(a.id);
-                    open('Tasks');
+                    open("Tasks");
                   }}
                 >
                   Assign task
                 </button>
               </article>
             ))}
-          {tab === 'Tasks' && (
+          {tab === "Tasks" && (
             <>
               <form
                 onSubmit={(e) => {
                   e.preventDefault();
                   if (draft.trim() && getColyseusRoom()) {
-                    getColyseusRoom()!.send('assign-task', {
+                    getColyseusRoom()!.send("assign-task", {
                       title: draft.trim(),
                       agentId: target,
                     });
-                    write('');
-                    warn('');
+                    write("");
+                    warn("");
                   }
                 }}
               >
+                {!draft && (
+                  <button
+                    type="button"
+                    className="link"
+                    onClick={() => {
+                      setTarget("alice");
+                      write(
+                        "Meadow investigation\nObserved: \nExpected: \nEvidence: \n\nSeparate facts from hypotheses. Propose a read-only diagnostic and a regression test. Flag missing evidence.",
+                      );
+                    }}
+                  >
+                    + Meadow investigation
+                  </button>
+                )}
                 {warning && <p role="alert">{warning}</p>}
                 <textarea
                   aria-label="Task"
+                  rows={draft.startsWith("Meadow investigation") ? 7 : 3}
                   placeholder="What should they investigate?"
                   maxLength={1500}
                   value={draft}
@@ -203,7 +218,7 @@ export function App() {
                 <article key={t.id}>
                   <small>
                     {people.find((p) => p.id === t.assigned_to)?.name ||
-                      t.assigned_to}{' '}
+                      t.assigned_to}{" "}
                     · {t.status}
                   </small>
                   <strong>{t.title}</strong>
@@ -212,14 +227,14 @@ export function App() {
               ))}
             </>
           )}
-          {tab === 'Chat' && (
+          {tab === "Chat" && (
             <>
               <form
                 onSubmit={(e) => {
                   e.preventDefault();
                   if (chat.trim()) {
-                    getColyseusRoom()?.send('chat', { text: chat });
-                    say('');
+                    getColyseusRoom()?.send("chat", { text: chat });
+                    say("");
                   }
                 }}
               >
@@ -234,7 +249,7 @@ export function App() {
                   <button
                     disabled={!live || !model}
                     type="button"
-                    onClick={() => getColyseusRoom()?.send('step')}
+                    onClick={() => getColyseusRoom()?.send("step")}
                   >
                     Run one round
                   </button>
