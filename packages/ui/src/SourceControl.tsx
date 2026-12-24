@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from "react";
-import { GitBranch, RefreshCw } from "lucide-react";
+import { ArrowLeft, BookOpen, ChevronDown, ChevronRight, FileCode2, Folder, GitBranch, RefreshCw } from "lucide-react";
 
 type Change = { path: string; from?: string; index: string; worktree: string };
 type Commit = { rail: string; id?: string; short?: string; author?: string; date?: string; refs?: string; subject?: string };
@@ -13,8 +13,62 @@ type Snapshot = {
   branches: { ref: string; name: string; date: string }[];
   graph: Commit[];
 };
-type Selection = { file: string; section: "staged" | "working" | "branch" } | { commit: string };
+type ChangeKind = "staged" | "working" | "branch" | "untracked";
+type Selection = { file: string; section: ChangeKind } | { folder: string; section: ChangeKind } | { commit: string };
 type Patch = { patch: string; truncated: boolean };
+
+function ChangedPaths({ paths, kind, open }: { paths: Change[]; kind: ChangeKind; open: (selection: Selection) => void }) {
+  const folders = new Map<string, Change[]>();
+  for (const entry of paths) {
+    const folder = entry.path.slice(0, Math.max(0, entry.path.lastIndexOf("/")));
+    folders.set(folder, [...(folders.get(folder) ?? []), entry]);
+  }
+  return [...folders].map(([folder, files]) => (
+    <div className="git-file-group" key={folder}>
+      {folder && <button type="button" className="git-folder-row" onClick={() => open({ folder, section: kind })} title={folder}>
+        <Folder /><span>{folder}</span><small>{files.length}</small>
+      </button>}
+      {files.map(change => {
+        const status = kind === "untracked" ? "U" : kind === "working" ? change.worktree : change.index;
+        return <button type="button" className="git-file-row" key={change.path}
+          onClick={() => open({ file: change.path, section: kind })} title={change.from ? `${change.from} → ${change.path}` : change.path}>
+          <FileCode2 /><span>{change.path.split("/").at(-1)}</span><span className="git-file-status" data-status={status}>{status}</span>
+        </button>;
+      })}
+    </div>
+  ));
+}
+
+function DiffContents({ patch }: { patch: Patch }) {
+  let before = 0, after = 0;
+  return (
+    <>
+      <div className="git-diff-lines" aria-label="Git diff">
+        {patch.patch ? patch.patch.replace(/\n$/, "").split("\n").map((line, index) => {
+          if (line.startsWith("diff --git ")) {
+            before = after = 0;
+            return <div className="git-diff-file" key={index}>{line.split(" b/").at(-1)}</div>;
+          }
+          const hunk = /^@@ -(\d+)(?:,\d+)? \+(\d+)(?:,\d+)? @@/.exec(line);
+          if (hunk) {
+            before = Number(hunk[1]); after = Number(hunk[2]);
+            return <div className="git-diff-hunk" key={index}>{line}</div>;
+          }
+          if (/^(?:index |\+\+\+ |--- )/.test(line)) return null;
+          const marker = line[0];
+          if (!before && !after || !["+", "-", " "].includes(marker))
+            return <div className="git-diff-meta" key={index}>{line}</div>;
+          return <div className="git-diff-line" data-kind={marker} key={index}>
+            <span aria-hidden="true">{marker === "+" ? "" : before++}</span>
+            <span aria-hidden="true">{marker === "-" ? "" : after++}</span>
+            <code>{line}</code>
+          </div>;
+        }) : <p>No textual diff.</p>}
+      </div>
+      {patch.truncated && <p className="git-notice">Preview shortened. Open individual files for more detail.</p>}
+    </>
+  );
+}
 
 async function read<T>(query: object, signal: AbortSignal): Promise<T> {
   const response = await fetch("/api/source-control", {
@@ -41,7 +95,22 @@ export function SourceControl({ company }: { company: string }) {
   const [selection, setSelection] = useState<Selection>();
   const [patch, setPatch] = useState<Patch>();
   const [patchError, setPatchError] = useState("");
-  const diffCard = useRef<HTMLDivElement>(null);
+  const [closed, setClosed] = useState<string[]>([]);
+  const [branchMenu, setBranchMenu] = useState(false);
+  const [branchSearch, setBranchSearch] = useState("");
+  const back = useRef<HTMLButtonElement>(null);
+  const lastRow = useRef<HTMLElement>();
+  function toggleGroup(group: string) {
+    setClosed(current => current.includes(group) ? current.filter(name => name !== group) : [...current, group]);
+  }
+  function openDiff(item: Selection) {
+    lastRow.current = document.activeElement as HTMLElement;
+    setSelection(item);
+  }
+  function closeDiff() {
+    setSelection(undefined);
+    requestAnimationFrame(() => lastRow.current?.focus());
+  }
 
   useEffect(() => {
     const request = new AbortController();
@@ -75,7 +144,7 @@ export function SourceControl({ company }: { company: string }) {
 
   useEffect(() => {
     if (!repo || !selection) return;
-    diffCard.current?.scrollIntoView({ block: "nearest" });
+    back.current?.focus();
     const request = new AbortController();
     setPatch(undefined);
     setPatchError("");
@@ -89,35 +158,75 @@ export function SourceControl({ company }: { company: string }) {
     : [
     { title: "Staged", section: "staged" as const, items: snapshot.changes.filter(c => c.index !== " " && c.index !== "?") },
     { title: "Working tree", section: "working" as const, items: snapshot.changes.filter(c => c.worktree !== " " && c.index !== "?") },
-    { title: "Untracked", section: undefined, items: snapshot.changes.filter(c => c.index === "?") },
+    { title: "Untracked", section: "untracked" as const, items: snapshot.changes.filter(c => c.index === "?") },
   ];
 
   return (
     <div className="source-control">
-      <div className="git-toolbar">
-        {repos && repos.length > 0 && (
-          <select aria-label="Repository" value={repo} onChange={e => {
-            setRepo(e.target.value); setRef(""); setSnapshot(undefined); setSelection(undefined); setError("");
-          }}>
-            {repos.map(name => <option key={name}>{name}</option>)}
-          </select>
-        )}
-        {snapshot && (
-          <div className="git-branch-picker">
-            <GitBranch aria-hidden="true" />
-            <select aria-label="Focus branch" value={ref} onChange={e => {
-              setRef(e.target.value); setSelection(undefined); setError("");
-            }}>
-              <option value="">{snapshot.branch.split("...")[0] || "Checked-out branch"}</option>
-              {snapshot.branches.filter(branch => branch.ref !== snapshot.currentRef).map(branch => (
-                <option key={branch.ref} value={branch.ref}>{branch.name}</option>
-              ))}
-            </select>
+      {selection && (
+        <div className="git-detail">
+          <div className="git-breadcrumb">
+            <button type="button" ref={back} onClick={closeDiff} aria-label="Back to source control"><ArrowLeft /></button>
+            <button type="button" onClick={closeDiff} className="git-crumb-repo">{repo}</button>
+            <ChevronRight aria-hidden="true" />
+            <strong title={"folder" in selection ? selection.folder : "file" in selection ? selection.file : selection.commit}>
+              {"folder" in selection ? selection.folder : "file" in selection ? selection.file : selection.commit.slice(0, 12)}
+            </strong>
           </div>
-        )}
-        <button type="button" onClick={() => setRefresh(n => n + 1)} aria-label="Refresh Git">
-          <RefreshCw />
-        </button>
+          <div className="git-detail-body">
+            {patchError && <p role="alert">{patchError}</p>}
+            {!patch && !patchError && <p role="status">Reading diff…</p>}
+            {patch && <DiffContents patch={patch} />}
+          </div>
+        </div>
+      )}
+      <div className="git-overview" hidden={!!selection}>
+      <div className="git-repositories">
+        <div className="git-section-header">
+          <button type="button" className="git-expand" aria-expanded={!closed.includes("Repositories")} onClick={() => toggleGroup("Repositories")}>
+            {closed.includes("Repositories") ? <ChevronRight /> : <ChevronDown />} Repositories
+          </button>
+          <button type="button" className="git-icon-button" onClick={() => setRefresh(n => n + 1)} aria-label="Refresh Git"><RefreshCw /></button>
+        </div>
+        {!closed.includes("Repositories") && repos?.map(name => (
+          <div className="git-repo-row" data-selected={name === repo} key={name}>
+            <button type="button" className="git-repo-name" aria-pressed={name === repo} onClick={() => {
+              if (repo === name) return;
+              setRepo(name); setRef(""); setSnapshot(undefined); setSelection(undefined); setError(""); setBranchMenu(false);
+            }}><BookOpen /><span>{name}</span></button>
+            {name === repo && snapshot && (
+              <div className="git-branch-anchor" onBlur={event => {
+                if (!event.currentTarget.contains(event.relatedTarget)) setBranchMenu(false);
+              }} onKeyDown={event => {
+                if (event.key === "Escape") {
+                  event.currentTarget.querySelector("button")?.focus();
+                  setBranchMenu(false);
+                }
+              }}>
+                <button type="button" className="git-branch-button" aria-label="Focus branch" aria-haspopup="dialog" aria-expanded={branchMenu}
+                  onClick={() => { setBranchMenu(!branchMenu); setBranchSearch(""); }}>
+                  <GitBranch /><span>{snapshot.branches.find(branch => branch.ref === ref)?.name || snapshot.branch.split("...")[0] || "HEAD"}</span><ChevronDown />
+                </button>
+                {branchMenu && (
+                  <div className="git-branch-menu" role="dialog" aria-label="Choose branch">
+                    <input autoFocus aria-label="Filter branches" placeholder="Filter branches…" value={branchSearch} onChange={e => setBranchSearch(e.target.value)} />
+                    <div className="git-branch-options">
+                      {[{ ref: "", name: snapshot.branch.split("...")[0] || "HEAD", checked: true },
+                        ...snapshot.branches.filter(branch => branch.ref !== snapshot.currentRef).map(branch => ({ ...branch, checked: false }))]
+                        .filter(branch => branch.name.toLowerCase().includes(branchSearch.toLowerCase()))
+                        .map(branch => (
+                          <button type="button" aria-pressed={branch.ref === ref} key={branch.ref} onClick={event => {
+                            event.currentTarget.closest(".git-branch-anchor")?.querySelector("button")?.focus();
+                            setRef(branch.ref); setSelection(undefined); setError(""); setBranchMenu(false);
+                          }}><GitBranch /><span>{branch.name}</span>{branch.checked && <small>Checked out</small>}</button>
+                        ))}
+                    </div>
+                  </div>
+                )}
+              </div>
+            )}
+          </div>
+        ))}
       </div>
       {error && <p role="alert">{error}</p>}
       {!repos && !error && <p role="status">Looking for repositories…</p>}
@@ -127,7 +236,7 @@ export function SourceControl({ company }: { company: string }) {
         <>
           <div className="git-work">
           <div className="git-card">
-            <h3>Changes <small>{snapshot.changeCount}</small></h3>
+            <div className="git-section-header"><h3>Changes</h3><small className="git-count">{snapshot.changeCount}</small></div>
             {snapshot.branchFocus && <p className="git-comparison">
               {snapshot.canCompare ? "Changes since this branch diverged from " + snapshot.branch.split("...")[0] + "."
                 : "No common base found with the checked-out branch."}
@@ -136,61 +245,42 @@ export function SourceControl({ company }: { company: string }) {
               <p>{snapshot.branchFocus ? "No unique changes on this branch." : "Working tree is clean."}</p>
             )}
             {groups.filter(group => group.items.length).map(group => (
-              <details key={group.title} open>
-                <summary>{group.title} <small>{group.items.length}</small></summary>
-                {group.items.map(change => (
-                  <div className="git-change" key={change.path}>
-                    <span aria-hidden="true">{group.section === "staged" ? change.index : change.worktree}</span>
-                    {group.section ? (
-                      <button type="button" onClick={() => setSelection({ file: change.path, section: group.section! })}>
-                        {change.from ? `${change.from} → ` : ""}{change.path}
-                      </button>
-                    ) : <span>{change.path}</span>}
-                  </div>
-                ))}
-              </details>
+              <div className="git-change-group" key={group.title}>
+                <button type="button" className="git-expand git-change-heading" aria-expanded={!closed.includes(group.title)} onClick={() => toggleGroup(group.title)}>
+                  {closed.includes(group.title) ? <ChevronRight /> : <ChevronDown />} <span>{group.title}</span><small className="git-count">{group.items.length}</small>
+                </button>
+                {!closed.includes(group.title) && <ChangedPaths paths={group.items} kind={group.section} open={openDiff} />}
+              </div>
             ))}
             {snapshot.changeCount > snapshot.changes.length && <p>Showing the first {snapshot.changes.length} changed paths.</p>}
           </div>
-          {selection && (
-            <div className="git-card git-patch" ref={diffCard}>
-              <h3>{"file" in selection ? selection.file : selection.commit.slice(0, 12)}</h3>
-              <button type="button" onClick={() => setSelection(undefined)}>Close diff</button>
-              {patchError && <p role="alert">{patchError}</p>}
-              {!patch && !patchError && <p role="status">Reading diff…</p>}
-              {patch && (
-                <>
-                  <pre aria-label="Git diff">{patch.patch ? patch.patch.split("\n").map((line, index) => (
-                    <span key={index} className={line.startsWith("+") ? "added" : line.startsWith("-") ? "removed" : undefined}>
-                      {line}{"\n"}
-                    </span>
-                  )) : "No textual diff."}</pre>
-                  {patch.truncated && <p>Diff shortened to 36,000 characters.</p>}
-                </>
-              )}
-            </div>
-          )}
           </div>
-          <div className="git-card git-history">
-            <h3>Commit graph</h3>
+          <div className="git-history" role="region" aria-label="Commit graph">
+            <div className="git-section-header"><button type="button" className="git-expand" aria-expanded={!closed.includes("Graph")} onClick={() => toggleGroup("Graph")}>
+              {closed.includes("Graph") ? <ChevronRight /> : <ChevronDown />} Graph
+            </button></div>
+            {!closed.includes("Graph") && <>
             {!snapshot.graph.length && <p>No commits to show.</p>}
             <div className="git-graph">
               {snapshot.graph.map((commit, index) => (
                 <div className="git-graph-row" key={commit.id ?? index}>
-                  <span className="git-rail" aria-hidden="true">{commit.rail.replace("*", "●")}</span>
+                  <span className="git-rail" aria-hidden="true">{[...commit.rail].map((symbol, column) =>
+                    <i key={column} data-edge={symbol === "\\" ? "fall" : symbol} style={{ color: ["#86b8ec", "#d0a1ef", "#e4bc78", "#87cbb0"][Math.floor(column / 2) % 4] }} />)}</span>
                   {commit.id && (
-                    <button type="button" onClick={() => setSelection({ commit: commit.id! })}>
+                    <button type="button" onClick={() => openDiff({ commit: commit.id! })} title={commit.subject}>
                       <strong>{commit.subject}</strong>
-                      <small>{commit.short} · {commit.author} · {commit.date}</small>
-                      {commit.refs && <span className="git-refs">{commit.refs}</span>}
+                      <small title={commit.short + " · " + commit.date}>{commit.author}</small>
+                      {commit.refs && <span className="git-refs">{commit.refs.replace(/^HEAD -> /, "")}</span>}
                     </button>
                   )}
                 </div>
               ))}
             </div>
+            </>}
           </div>
         </>
       )}
+      </div>
     </div>
   );
 }

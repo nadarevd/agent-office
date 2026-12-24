@@ -311,6 +311,7 @@ export function App() {
             <button
               key={t}
               aria-pressed={t === tab}
+              aria-controls={t === tab ? "office-panel" : undefined}
               onClick={() => {
                 if (t === "Team") setTarget("");
                 open(t === tab ? "" : t);
@@ -328,6 +329,7 @@ export function App() {
       </nav>
       {tab && (
         <section
+          id="office-panel"
           key={tab}
           className={
             "panel " + tab.toLowerCase() + (detail ? " inspecting" : "")

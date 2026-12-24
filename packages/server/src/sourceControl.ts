@@ -1,6 +1,7 @@
 import { execFile } from 'node:child_process';
-import { lstat, readdir } from 'node:fs/promises';
-import { join, resolve } from 'node:path';
+import { constants } from 'node:fs';
+import { lstat, open, readdir, realpath } from 'node:fs/promises';
+import { isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { promisify } from 'node:util';
 
 const run = promisify(execFile);
@@ -60,6 +61,35 @@ export function parseGraph(output: string) {
 }
 
 const patchOptions = ['--no-ext-diff', '--no-textconv', '--no-color', '--ignore-submodules=all'];
+const patchLimit = 36000;
+const patchResult = (patch: string) => ({ patch: patch.slice(0, patchLimit), truncated: patch.length > patchLimit });
+
+async function untrackedPatch(root: string, file: string) {
+    const target = resolve(root, file);
+    const rel = relative(root, target);
+    const label = file.replace(/[\r\n]/g, ' ');
+    const header = 'diff --git a/' + label + ' b/' + label + '\nnew file\n';
+    if (!rel || rel === '..' || rel.startsWith('..' + sep) || isAbsolute(rel)) return '';
+    const info = await lstat(target).catch(() => undefined);
+    if (!info?.isFile() || await realpath(target).catch(() => '') !== target)
+        return header + 'File contents unavailable\n';
+    const handle = await open(target, constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0));
+    try {
+        const opened = await handle.stat();
+        if (!opened.isFile() || opened.dev !== info.dev || opened.ino !== info.ino)
+            return header + 'File changed while being read\n';
+        const buffer = Buffer.alloc(patchLimit);
+        const { bytesRead } = await handle.read(buffer, 0, buffer.length, 0);
+        const contents = buffer.subarray(0, bytesRead);
+        if (contents.includes(0)) return header + 'Binary file\n';
+        const lines = contents.toString('utf8').replace(/\r\n/g, '\n').split('\n');
+        if (lines.at(-1) === '') lines.pop();
+        return header + '--- /dev/null\n+++ b/' + label + '\n@@ -0,0 +1,' + lines.length + ' @@\n' +
+            lines.map(line => '+' + line).join('\n') + (info.size > bytesRead ? '\n…' : '');
+    } finally {
+        await handle.close();
+    }
+}
 export function parseBranchChanges(output: string) {
     const fields = output.split('\0');
     const changes = [];
@@ -73,7 +103,7 @@ export function parseBranchChanges(output: string) {
 }
 
 export async function inspectRepository(root: string, company: string, repo: string, query: {
-    ref?: unknown; file?: unknown; section?: unknown; commit?: unknown;
+    ref?: unknown; file?: unknown; folder?: unknown; section?: unknown; commit?: unknown;
 }) {
     if (!(await repositories(root, company)).includes(repo)) return;
     const path = resolve(root, company, repo);
@@ -95,24 +125,33 @@ export async function inspectRepository(root: string, company: string, repo: str
 
     if (typeof query.commit === 'string' && /^(?:[a-f0-9]{40}|[a-f0-9]{64})$/.test(query.commit)) {
         const patch = await git(path, 'show', ...patchOptions, '--format=%h %s%n%an · %cs%n', query.commit, '--');
-        return { patch: patch.slice(0, 36000), truncated: patch.length > 36000 };
+        return patchResult(patch);
     }
-    if (typeof query.file === 'string' && query.file.length <= 4096 && !query.file.includes('\0') &&
-        (query.section === 'staged' || query.section === 'working' || query.section === 'branch')) {
-        if (query.section === 'branch') {
-            if (!comparison) return;
-            const paths = parseBranchChanges(await git(path, 'diff', ...patchOptions, '--name-status', '-z', comparison, '--'));
-            const change = paths.find(entry => entry.path === query.file);
-            if (!change) return;
-            const patch = await git(path, 'diff', ...patchOptions, comparison, '--', change.path, ...(change.from ? [change.from] : []));
-            return { patch: patch.slice(0, 36000), truncated: patch.length > 36000 };
+    const target = query.file ?? query.folder;
+    if (typeof target === 'string' && target.length <= 4096 && !target.includes('\0') &&
+        ['staged', 'working', 'branch', 'untracked'].includes(String(query.section))) {
+        if (query.section === 'branch' && !comparison) return;
+        const changes = query.section === 'branch'
+            ? parseBranchChanges(await git(path, 'diff', ...patchOptions, '--name-status', '-z', comparison!, '--'))
+            : parseStatus(await git(path, 'status', '--porcelain=v1', '-z', '--branch', '--untracked-files=all', '--ignore-submodules=all')).changes;
+        const matches = changes.filter(change =>
+            (query.file !== undefined ? change.path === target : change.path.startsWith(target + '/')) &&
+            (query.section === 'branch' || (query.section === 'untracked' ? change.index === '?' :
+                change.index !== '?' && (query.section === 'staged' ? change.index : change.worktree) !== ' ')));
+        if (!matches.length) return;
+        const subset = matches.slice(0, 30);
+        if (query.section === 'untracked') {
+            let patch = '';
+            for (const { path: file } of subset) {
+                patch += await untrackedPatch(path, file) + '\n';
+                if (patch.length > patchLimit) break;
+            }
+            return { ...patchResult(patch), truncated: patch.length > patchLimit || matches.length > subset.length };
         }
-        const status = parseStatus(await git(path, 'status', '--porcelain=v1', '-z', '--branch', '--untracked-files=all', '--ignore-submodules=all'));
-        const change = status.changes.find(entry => entry.path === query.file && entry.index !== '?');
-        if (!change) return;
-        const patch = await git(path, 'diff', ...patchOptions, ...(query.section === 'staged' ? ['--cached'] : []),
-            '--', change.path, ...(change.from ? [change.from] : []));
-        return { patch: patch.slice(0, 36000), truncated: patch.length > 36000 };
+        const revisions = query.section === 'branch' ? [comparison!] : query.section === 'staged' ? ['--cached'] : [];
+        const paths = subset.flatMap(change => change.from ? [change.path, change.from] : [change.path]);
+        const patch = await git(path, 'diff', ...patchOptions, ...revisions, '--', ...paths);
+        return { ...patchResult(patch), truncated: patch.length > patchLimit || matches.length > subset.length };
     }
 
     const status = await git(path, 'status', '--porcelain=v1', '-z', '--branch', '--untracked-files=all', '--ignore-submodules=all');

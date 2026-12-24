@@ -5,18 +5,18 @@ import { setTimeout as sleep } from 'node:timers/promises';
 
 export const simulatorEnabled = () => !!process.env.OFFICE_SIMULATOR_DIR;
 
-export async function useSimulator(action: unknown): Promise<{ text: string; image?: string }> {
+export async function useSimulator(action: unknown, options: { target?: 'watch' | 'phone'; path?: string; patch?: string } = {}): Promise<{ text: string; image?: string; ok: boolean }> {
     const folder = process.env.OFFICE_SIMULATOR_DIR;
     if (!folder) throw Error('No simulator bridge configured');
-    if (action !== 'status' && action !== 'boot' && action !== 'screenshot')
+    if (!['status', 'boot', 'screenshot', 'build', 'test', 'source', 'draft'].includes(String(action)))
         throw Error('Unknown simulator operation');
     const id = randomUUID();
     const request = join(folder, id + '.request');
     const response = join(folder, id + '.response');
     const temporary = join(folder, id + '.tmp');
-    const deadline = Date.now() + 100000;
+    const deadline = Date.now() + (action === 'build' || action === 'test' ? 1450000 : 100000);
     try {
-        await writeFile(temporary, JSON.stringify({ action, deadline }), { flag: 'wx', mode: 0o600 });
+        await writeFile(temporary, JSON.stringify({ action, deadline, ...options }), { flag: 'wx', mode: 0o600 });
         await rename(temporary, request);
         while (Date.now() < deadline) {
             const raw = await readFile(response, 'utf8').catch(error => {
@@ -25,7 +25,7 @@ export async function useSimulator(action: unknown): Promise<{ text: string; ima
             if (raw) {
                 const result = JSON.parse(raw);
                 if (result.error || typeof result.text !== 'string') throw Error('Simulator operation failed');
-                return { text: result.text, image: typeof result.image === 'string' ? result.image : undefined };
+                return { text: result.text, image: typeof result.image === 'string' ? result.image : undefined, ok: result.ok !== false };
             }
             await sleep(350);
         }
