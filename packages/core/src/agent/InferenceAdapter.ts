@@ -3,6 +3,7 @@ import { ToolDefinition } from './AgentConfig';
 export interface LLMMessage {
     role: 'system' | 'user' | 'assistant';
     content: string;
+    images?: string[];
 }
 
 export interface ToolCall {

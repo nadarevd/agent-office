@@ -20,6 +20,7 @@ import {
   MessageCircle,
 } from "lucide-react";
 import { actorFaces, getColyseusRoom } from "./game/Game";
+import { useDictation } from "./Dictation";
 
 type Line = { sender: string; text: string };
 const convertMessage = ({ sender, text }: Line): ThreadMessageLike => ({
@@ -86,6 +87,12 @@ export function OfficeChat({
   gather: () => void;
   names: string[];
 }) {
+  const dictation = useDictation((text) => {
+    const composer = runtime.thread.composer;
+    const draft = composer.getState().text;
+    const spacer = draft && !/\s$/.test(draft) ? " " : "";
+    composer.setText((draft + spacer + text).slice(0, 1500));
+  }, live);
   return (
     <AssistantRuntimeProvider runtime={runtime}>
       <Thread.Root className="thread">
@@ -140,7 +147,14 @@ export function OfficeChat({
               maxLength={1500}
               maxRows={7}
               disabled={!live}
+              onKeyDownCapture={(e) => {
+                if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing)
+                  dictation.cancel();
+              }}
             />
+            {dictation.status && (
+              <small className="dictation-status" role="status">{dictation.status}</small>
+            )}
             <div>
               <details className="mentions">
                 <summary aria-label="Mention teammate">
@@ -175,7 +189,8 @@ export function OfficeChat({
                   ))}
                 </div>
               </details>
-              <Composer.Send aria-label="Send">
+              {dictation.button}
+              <Composer.Send aria-label="Send" onClickCapture={dictation.cancel}>
                 <ArrowUp />
               </Composer.Send>
             </div>

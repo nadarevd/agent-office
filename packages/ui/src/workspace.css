@@ -2,7 +2,7 @@
 :root {
   --bar: calc(60px + env(safe-area-inset-top));
   --drawer: clamp(364px, 30vw, 480px);
-  --panel-nav: 60px;
+  --panel-nav: 50px;
   --panel-top: calc(var(--bar) + var(--panel-nav));
   --edge: #e5e5e5;
   --muted: #686868;
@@ -144,8 +144,7 @@ header img {
   width: var(--drawer);
   height: var(--panel-nav);
   align-items: center;
-  justify-content: space-evenly;
-  padding: 4px;
+  padding: 4px 6px;
   gap: 4px;
   border-left: 1px solid var(--edge);
   border-bottom: 1px solid var(--edge);
@@ -153,29 +152,24 @@ header img {
 }
 #ui-root nav button {
   position: relative;
-  flex-direction: column;
-  gap: 4px;
-  height: 50px;
-  width: 65px;
+  flex: 1;
+  min-width: 0;
+  gap: 5px;
+  height: 40px;
   padding: 0 4px;
-  font-size: 11px;
-  color: #656565;
+  font-size: 12px;
   border: 0;
   background: none;
-  border-radius: 12px;
+  border-radius: 7px;
 }
 #ui-root nav svg {
-  width: 20px;
-  height: 20px;
+  width: 15px;
+  height: 15px;
 }
-#ui-root nav button[aria-pressed="true"] {
-  background: #181818;
-  color: white;
-}
-nav i {
+#ui-root nav i {
   position: absolute;
-  top: 6px;
-  right: 9px;
+  top: 5px;
+  right: 5px;
   border-radius: 50%;
   width: 6px;
   height: 6px;
@@ -481,6 +475,21 @@ nav i {
   min-height: 34px;
   padding: 7px;
 }
+#ui-root .composer .dictate {
+  min-width: 34px;
+  min-height: 34px;
+  margin-left: auto;
+  padding: 7px;
+}
+#ui-root .composer .dictate[aria-pressed="true"] {
+  color: #ffb4b4;
+  border-color: #8c4343;
+}
+#ui-root .composer .dictation-status {
+  display: block;
+  padding: 0 5px 5px;
+  overflow-wrap: anywhere;
+}
 .mentions {
   position: relative;
 }
@@ -707,9 +716,20 @@ body #phaser-container {
   background: #ccc;
 }
 #ui-root nav button {
-  color: #aaa;
+  color: #bdbdbd;
 }
-#ui-root nav button[aria-pressed="true"],
+#ui-root nav button[aria-pressed="false"]:hover {
+  background: #252525;
+  color: #f0f0f0;
+}
+#ui-root nav button[aria-pressed="true"] {
+  background: #303030;
+  color: #fff;
+  box-shadow: inset 0 -2px #b7c9ed;
+}
+#ui-root nav button[aria-pressed="true"]:hover {
+  background: #383838;
+}
 #ui-root .new-task[aria-expanded="false"],
 #ui-root .candidate > button:first-of-type,
 #ui-root form > div > button:last-child,

@@ -243,6 +243,14 @@ export class MemoryStore {
         await this.db?.run('UPDATE tasks SET status=?, result=? WHERE id=?',[status,result,id]);
     }
 
+    async handOffResearch(id: number, researcher: string, designer: string, result: string) {
+        const update = await this.db?.run(
+            "UPDATE tasks SET assigned_to = ?, status = 'review', result = ? WHERE id = ? AND assigned_to = ? AND status = 'in_progress'",
+            [designer, result, id, researcher]
+        );
+        if (update?.changes !== 1) throw Error('Research task is no longer assigned to Olivia');
+    }
+
     async completeTask(taskId: number): Promise<void> {
         if (!this.db) return;
         await this.db.run("UPDATE tasks SET status = 'completed', completed_at = datetime('now') WHERE id = ?", [taskId]);
