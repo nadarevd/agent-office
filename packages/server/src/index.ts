@@ -50,6 +50,6 @@ const origin = process.env.OFFICE_ORIGIN || 'http://127.0.0.1:'+PORT;
 httpServer.prependListener('upgrade', (req,socket) => {
     if (req.headers.origin !== origin) socket.destroy();
 });
-colyseusServer.listen(PORT, '127.0.0.1').then(() => {
+colyseusServer.listen(PORT, process.env.OFFICE_CONTAINER === '1' ? '0.0.0.0' : '127.0.0.1').then(() => {
     console.log(`[Server] AgentOffice Engine listening on ws://localhost:${PORT}`);
 });

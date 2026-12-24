@@ -13,6 +13,7 @@ const url = new URL(
     (cloud ? 'https://api.openai.com' : 'http://127.0.0.1:11434'),
 );
 if (
+  !(process.env.OFFICE_CONTAINER === '1' && !cloud && url.href === 'http://host.docker.internal:11434/') &&
   !['localhost', '127.0.0.1', '[::1]'].includes(url.hostname) &&
   (!cloud || url.protocol !== 'https:')
 )
