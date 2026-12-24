@@ -4,22 +4,24 @@ export class OllamaAdapter implements InferenceAdapter {
     public readonly provider = 'ollama';
     public readonly isLocal = true;
 
-    constructor(private baseUrl: string = 'http://localhost:11434') { }
+    constructor(private baseUrl: string = 'http://localhost:11434', private context = 4096) {
+        if (!Number.isInteger(context) || context < 4096 || context > 16384)
+            throw Error('Office context must be an integer between 4096 and 16384');
+    }
 
-    async complete(request: CompletionRequest): Promise<CompletionResponse> {
-        const start = Date.now();
+    private async post(request: CompletionRequest, stream: boolean): Promise<Response> {
         const response = await fetch(`${this.baseUrl}/api/chat`, {
             method: 'POST', signal: AbortSignal.timeout(120000), redirect:'error',
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({
                 model: request.model,
                 messages: request.messages,
-                stream: false,
+                stream,
                 // Reserve the short generation budget for the visible answer.
-                ...(/^qwen3\.5(:|$)/i.test(request.model) ? { think: false } : {}),
+                ...(/^(?:qwen3\.5(?::|$)|gemma4:12b(?:-it-q4_K_M)?$)/i.test(request.model) ? { think: false } : {}),
                 keep_alive: '30s',
                 tools: request.tools,
-                options: { num_ctx: 4096, num_predict: 768, temperature: request.temperature }
+                options: { num_ctx: this.context, num_predict: request.maxTokens ?? 768, temperature: request.temperature }
             })
         });
 
@@ -27,6 +29,12 @@ export class OllamaAdapter implements InferenceAdapter {
             throw new Error(`Ollama Error: ${response.statusText}`);
         }
 
+        return response;
+    }
+
+    async complete(request: CompletionRequest): Promise<CompletionResponse> {
+        const start = Date.now();
+        const response = await this.post(request, false);
         const data = await response.json();
         const latency = Date.now() - start;
 
@@ -50,28 +58,32 @@ export class OllamaAdapter implements InferenceAdapter {
     }
 
     async *stream(request: CompletionRequest): AsyncIterable<string> {
-        const response = await fetch(`${this.baseUrl}/api/chat`, {
-            method: 'POST', signal: AbortSignal.timeout(120000), redirect:'error',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ ...request, stream: true })
-        });
-
+        const response = await this.post(request, true);
         if (!response.body) throw new Error("No response body for stream.");
 
-        // Simple stream decoder for node/browser
+        // HTTP chunks can end inside a UTF-8 sequence or anywhere in an NDJSON record.
         const reader = response.body.getReader();
-        const decoder = new TextDecoder();
-        while (true) {
-            const { done, value } = await reader.read();
-            if (done) break;
-            const chunk = decoder.decode(value);
-            for (const line of chunk.split('\n')) {
-                if (!line.trim()) continue;
-                const parsed = JSON.parse(line);
-                if (parsed.message?.content) {
-                    yield parsed.message.content;
+        const decoder = new TextDecoder('utf-8', { fatal: true });
+        let pending = '';
+        try {
+            while (true) {
+                const { done, value } = await reader.read();
+                pending += decoder.decode(value, { stream: !done });
+                const records = pending.split('\n');
+                pending = done ? '' : records.pop()!;
+                for (const record of records) {
+                    if (!record.trim()) continue;
+                    const frame = JSON.parse(record);
+                    if (frame.error) throw new Error('Ollama stream failed');
+                    const delta = frame.message?.content;
+                    if (typeof delta === 'string' && delta) yield delta;
+                    if (frame.done === true) return;
                 }
+                if (done) throw new Error('Ollama stream ended before completion');
             }
+        } finally {
+            await reader.cancel().catch(() => {});
+            reader.releaseLock();
         }
     }
 }

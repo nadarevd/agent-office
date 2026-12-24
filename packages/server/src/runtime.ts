@@ -4,6 +4,12 @@ import { resolve } from 'node:path';
 
 export const data = resolve(process.env.OFFICE_DATA || 'data');
 export const model = process.env.OFFICE_MODEL || '';
+// Only the operator can choose tags. No automatic escalation to another provider.
+export const models = {
+  chat: process.env.OFFICE_CHAT_MODEL || model,
+  task: process.env.OFFICE_TASK_MODEL || model,
+  round: process.env.OFFICE_ROUND_MODEL || model,
+};
 export const provider = process.env.OFFICE_PROVIDER || 'ollama';
 if (!['ollama', 'openai'].includes(provider))
   throw Error('Unknown OFFICE_PROVIDER');
@@ -25,7 +31,7 @@ export const adapter = cloud
       base.replace(/\/v1$/, ''),
       process.env.OFFICE_KEY!,
     )
-  : new OllamaAdapter(base);
+  : new OllamaAdapter(base, Number(process.env.OFFICE_CONTEXT || 4096));
 
 export function knowledge() {
   const file = resolve(data, 'knowledge.md');

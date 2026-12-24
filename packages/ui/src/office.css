@@ -78,9 +78,9 @@ aside button,
 }
 nav button {
   font-weight: 700;
-  padding: 0 clamp(14px, 5vw, 28px);
+  padding: 0 clamp(8px, 3vw, 28px);
 }
-button[aria-pressed='true'],
+button[aria-pressed="true"],
 form button:last-child {
   background: var(--gold);
   color: var(--rim);
@@ -165,5 +165,115 @@ form {
 @media (max-width: 700px) {
   section {
     max-height: min(65dvh, 100dvh - var(--top) - var(--bottom) - 76px);
+  }
+}
+canvas {
+  image-rendering: pixelated;
+}
+#phaser-container {
+  overflow: hidden;
+}
+.room-label,
+.person-label,
+.speech {
+  position: absolute;
+  top: 0;
+  left: 0;
+  pointer-events: none;
+  background: #2d2945;
+  color: #fff7ec;
+  font: 600 13px/1.35 system-ui;
+  border: 2px solid #171627;
+  border-radius: 6px;
+  padding: 3px 9px;
+  box-shadow: 0 2px #17162755;
+  white-space: nowrap;
+}
+.person-label {
+  pointer-events: auto;
+  min-height: 24px;
+  color: #ffdb97;
+  cursor: pointer;
+}
+.person-label:before {
+  content: "";
+  position: absolute;
+  inset: -35px -3px -5px;
+}
+.room-label {
+  font: 700 12px/1.3 monospace;
+  color: #ede8fc;
+  background: #423e5e;
+}
+.speech {
+  z-index: 4;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  max-width: min(182px, 70vw);
+  width: max-content;
+  background: #fff7dc;
+  color: #27253b;
+  font-size: 14px;
+  padding: 8px 11px;
+}
+.speech:after {
+  content: "";
+  position: absolute;
+  bottom: -6px;
+  left: 48%;
+  width: 8px;
+  height: 8px;
+  background: #fff7dc;
+  transform: rotate(45deg);
+  border: solid #171627;
+  border-width: 0 2px 2px 0;
+}
+header img {
+  image-rendering: pixelated;
+}
+header button:disabled {
+  opacity: 1;
+  color: #ded9ef;
+}
+header button:before {
+  content: "";
+  display: inline-block;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: #ffcf83;
+  margin-right: 7px;
+}
+button:enabled:hover {
+  background: #595271;
+  color: white;
+}
+button:focus-visible {
+  outline: 2px solid var(--gold);
+}
+@media (max-width: 700px) {
+  .person-label {
+    font-size: 12px;
+    padding: 1px 5px;
+    min-height: 20px;
+  }
+  header {
+    gap: 5px;
+    padding-left: 6px;
+  }
+  header button {
+    max-width: 34vw;
+    padding: 0 6px;
+  }
+  header {
+    max-width: calc(100% - 28px);
+  }
+  aside {
+    flex-direction: row;
+    top: auto;
+    bottom: calc(var(--bottom) + 67px);
+  }
+  section {
+    z-index: 3;
   }
 }

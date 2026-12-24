@@ -2,6 +2,11 @@ import sqlite3 from 'sqlite3';
 import { open, Database } from 'sqlite';
 import { MemoryEntry } from '@agent-office/core';
 
+export interface ChatLine {
+    sender: string;
+    text: string;
+}
+
 function cosineSimilarity(a: number[], b: number[]): number {
     if (a.length !== b.length) return 0;
     let dot = 0, magA = 0, magB = 0;
@@ -44,6 +49,21 @@ export class MemoryStore {
             );
             CREATE INDEX IF NOT EXISTS idx_memories_agent ON memories(agent_id);
             CREATE INDEX IF NOT EXISTS idx_memories_importance ON memories(importance DESC);
+
+            CREATE TABLE IF NOT EXISTS office_notes (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                kind TEXT NOT NULL,
+                content TEXT NOT NULL,
+                active INTEGER NOT NULL DEFAULT 1,
+                created_at TEXT DEFAULT (datetime('now'))
+            );
+
+            CREATE TABLE IF NOT EXISTS office_chat (
+                id INTEGER PRIMARY KEY,
+                sender TEXT NOT NULL,
+                text TEXT NOT NULL,
+                created_at TEXT DEFAULT (datetime('now'))
+            );
 
             CREATE TABLE IF NOT EXISTS tasks (
                 id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -151,6 +171,34 @@ export class MemoryStore {
             timestamp: s.timestamp,
             importance: s.importance
         }));
+    }
+
+    async notes() {
+        return await this.db!.all<{id:number,kind:string,content:string,active:number,created_at:string}[]>(
+            'SELECT * FROM office_notes ORDER BY active DESC, id DESC LIMIT 200'
+        );
+    }
+
+    async pin(kind: string, content: string) {
+        const result = await this.db!.run(
+            'INSERT INTO office_notes(kind, content) SELECT ?, ? WHERE (SELECT COALESCE(SUM(length(content)+24),0) FROM office_notes WHERE active=1) + length(?) + 24 <= 3000',
+            [kind, content, content]
+        );
+        return Boolean(result.changes);
+    }
+
+    async archive(id: number) {
+        await this.db!.run('UPDATE office_notes SET active=0 WHERE id=?', [id]);
+    }
+
+    async saveChat({ sender, text }: ChatLine) {
+        await this.db?.run('INSERT INTO office_chat (sender, text) VALUES (?, ?)', [sender, text]);
+    }
+
+    async recentChat(): Promise<ChatLine[]> {
+        if (!this.db) return [];
+        const rows = await this.db.all<ChatLine[]>('SELECT sender, text FROM office_chat ORDER BY id DESC LIMIT 80');
+        return rows.reverse();
     }
 
     // --- Task Operations ---

@@ -17,19 +17,35 @@ type Person = {
   currentTask: string;
   thought: string;
 };
-const tabs = ["Team", "Tasks", "Chat"];
+const tabs = ["Team", "Tasks", "Chat", "Notes"];
 function signal(name: string, detail: unknown) {
   eventBus.dispatchEvent(new CustomEvent(name, { detail }));
 }
 
 export function App() {
+  const [notes, setNotes] = useState<
+    {
+      id: number;
+      content: string;
+      kind: string;
+      active: number;
+      created_at: string;
+    }[]
+  >([]);
+  const [note, setNote] = useState("");
+  const [kind, setKind] = useState("Project");
+  const [noteStatus, setNoteStatus] = useState("");
+  const [provider, setProvider] = useState("");
   const [tab, open] = useState("");
   const [people, setPeople] = useState<Person[]>([]);
   const [tasks, setTasks] = useState<Task[]>([]);
   const [messages, setMessages] = useState<{ sender: string; text: string }[]>(
     [],
   );
+  const [preview, setPreview] = useState<{ sender: string; text: string }>();
   const [status, setStatus] = useState("Connecting");
+  const [taskModel, setTaskModel] = useState("");
+  const [roundModel, setRoundModel] = useState("");
   const [model, setModel] = useState("");
   const [target, setTarget] = useState("");
   const [warning, warn] = useState("");
@@ -48,16 +64,31 @@ export function App() {
       if (!r) return;
       setStatus("Live");
       refresh();
+      r.onMessage("chat-history", setMessages);
+      r.onMessage("chat-preview", setPreview);
+      r.onMessage("notes", setNotes);
+      r.onMessage("note-status", (message: string) => {
+        setNoteStatus(message);
+        if (!message) setNote("");
+      });
       r.onMessage("tasks-sync", setTasks);
       r.onMessage("refused", (d) => {
         warn(d.reason);
         write(d.title);
       });
       r.onMessage("task-update", () => r.send("sync"));
-      r.onMessage("runtime", (d) => setModel(d.model));
+      r.onMessage("runtime", (d) => {
+        setProvider(d.provider);
+        setModel(d.model);
+        setTaskModel(d.models?.task ?? d.model);
+        setRoundModel(d.models?.round ?? d.model);
+      });
       r.send("sync");
     };
-    const offline = () => setStatus("Reconnect");
+    const offline = () => {
+      setStatus("Reconnect");
+      setPreview(undefined);
+    };
     const receive = (e: Event) =>
       setMessages((m) => [...m.slice(-79), (e as CustomEvent).detail]);
     const key = (e: KeyboardEvent) => {
@@ -96,12 +127,15 @@ export function App() {
   return (
     <>
       <header>
+        <img src="/office.png" alt="" width="28" height="28" />
         <strong>Sheepjet</strong>
         <button
           disabled={status !== "Reconnect"}
           onClick={() => location.reload()}
         >
-          {live ? model || "No model" : status}
+          {live
+            ? model.replace(":12b-it-q4_K_M", " · 12B") || "No model"
+            : status}
         </button>
       </header>
       <aside>
@@ -134,6 +168,69 @@ export function App() {
               ×
             </button>
           </div>
+          {tab === "Notes" && (
+            <>
+              <small>
+                Active notes go to the team’s{" "}
+                {provider === "ollama" ? "local" : "cloud"} model with every
+                request. Archive a note to remove it from future prompts.
+              </small>
+              <form
+                onSubmit={(e) => {
+                  e.preventDefault();
+                  getColyseusRoom()?.send("note", {
+                    action: "pin",
+                    kind,
+                    content: note,
+                  });
+                }}
+              >
+                <textarea
+                  value={note}
+                  onChange={(e) => setNote(e.target.value)}
+                  maxLength={500}
+                  aria-label="Team note"
+                  placeholder="What should the team remember?"
+                />
+                <div>
+                  <select
+                    value={kind}
+                    aria-label="Note type"
+                    onChange={(e) => setKind(e.target.value)}
+                  >
+                    {["Project", "Preference", "Decision"].map((k) => (
+                      <option key={k}>{k}</option>
+                    ))}
+                  </select>
+                  <button disabled={!live || !note.trim()}>Pin note</button>
+                </div>
+                {noteStatus && <p role="alert">{noteStatus}</p>}
+              </form>
+              {notes.map((n) => (
+                <article key={n.id}>
+                  <small>
+                    {n.kind} · {n.created_at.slice(0, 10)}
+                    {n.active ? "" : " · Archived"}
+                  </small>
+                  <p>{n.content}</p>
+                  {!!n.active && (
+                    <button
+                      className="link"
+                      disabled={!live}
+                      onClick={() =>
+                        getColyseusRoom()?.send("note", {
+                          action: "archive",
+                          id: n.id,
+                        })
+                      }
+                    >
+                      Archive
+                    </button>
+                  )}
+                </article>
+              ))}
+            </>
+          )}
           {tab === "Team" &&
             people.map((a) => (
               <article key={a.id}>
@@ -209,7 +306,7 @@ export function App() {
                       </option>
                     ))}
                   </select>
-                  <button disabled={!live || !model || !draft.trim()}>
+                  <button disabled={!live || !taskModel || !draft.trim()}>
                     Assign
                   </button>
                 </div>
@@ -240,22 +337,50 @@ export function App() {
               >
                 <input
                   aria-label="Message"
-                  placeholder="Message the team"
+                  placeholder="Message the team or @Alice"
                   value={chat}
                   maxLength={1500}
                   onChange={(e) => say(e.target.value)}
                 />
                 <div>
                   <button
-                    disabled={!live || !model}
+                    disabled={!live || !roundModel}
                     type="button"
                     onClick={() => getColyseusRoom()?.send("step")}
                   >
-                    Run one round
+                    Run a round
                   </button>
                   <button disabled={!live || !chat.trim()}>Send</button>
                 </div>
               </form>
+              <button
+                type="button"
+                className="link"
+                disabled={!live}
+                onClick={() => {
+                  getColyseusRoom()?.send("chat", {
+                    text: "Meet me in the meeting room",
+                  });
+                  open("");
+                  signal("gather", "alice");
+                }}
+              >
+                Gather in meeting room ↗
+              </button>
+              {preview?.text ? (
+                <article>
+                  <strong>{preview.sender}</strong>
+                  <p>{preview.text}</p>
+                </article>
+              ) : (
+                people
+                  .filter((p) => p.action === "thinking")
+                  .map((p) => (
+                    <small role="status" key={p.id}>
+                      {p.name} is writing…
+                    </small>
+                  ))
+              )}
               {messages
                 .slice()
                 .reverse()

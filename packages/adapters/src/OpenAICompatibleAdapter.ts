@@ -32,7 +32,7 @@ export class OpenAICompatibleAdapter implements InferenceAdapter {
                 model: request.model,
                 messages: request.messages,
                 tools,
-                max_completion_tokens: 1024
+                max_completion_tokens: request.maxTokens ?? 1024
             })
         });
 
