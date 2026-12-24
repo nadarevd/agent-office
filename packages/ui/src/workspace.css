@@ -642,6 +642,59 @@ header img {
 #ui-root .panel.notes article p {
   font-size: 15px;
 }
+#ui-root .member-report-indicator {
+  color: #b9d4f7;
+}
+#ui-root .member-reports {
+  display: grid;
+  gap: 6px;
+  margin: 14px 0;
+}
+#ui-root .member-reports button {
+  justify-content: flex-start;
+  white-space: normal;
+  text-align: left;
+}
+#ui-root .member-reports button span {
+  flex: 1;
+}
+#ui-root .member-reports button small {
+  flex-shrink: 0;
+}
+#ui-root .report-document {
+  color: #e4e8ef;
+  font-size: 14px;
+  line-height: 1.65;
+}
+#ui-root .report-document-heading {
+  padding-bottom: 13px;
+  border-bottom: 1px solid var(--edge);
+}
+#ui-root .report-document h2 {
+  font-size: 21px;
+  line-height: 1.3;
+  margin: 0 0 10px;
+}
+#ui-root .report-document :is(h1, h2, h3, h4) {
+  overflow-wrap: anywhere;
+}
+#ui-root .report-document pre {
+  overflow: auto;
+  padding: 10px;
+  border: 1px solid var(--edge);
+  background: #14171d;
+  border-radius: 6px;
+  white-space: pre;
+}
+#ui-root .report-document blockquote {
+  border-left: 2px solid #7ca6db;
+  margin-left: 0;
+  padding-left: 12px;
+  color: #bfcadd;
+}
+#ui-root .report-document a {
+  color: #b4d4ff;
+}
 #ui-root header > img {
   border-radius: 7px;
 }

@@ -117,7 +117,7 @@ def validate(repo, scratch, action, env, simctl):
             simctl("boot", device, timeout=35)
             simctl("bootstatus", device, timeout=100)
             simctl("install", device, str(products / "Meadow.app"), timeout=45)
-            simctl("addmedia", device, str(folder / "Meadow/Meadow/Assets.xcassets/OnboardingHero.imageset/hero.jpg"))
+            simctl("addmedia", device, str(folder / "Meadow/Meadow/Assets.xcassets/OnboardingHero.imageset/hero.jpg"), timeout=90)
             result = folder / "Signup.xcresult"
             test_log = folder / "test.log"
             status = xcode_run(env, folder, test_log, [

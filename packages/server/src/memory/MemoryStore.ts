@@ -87,6 +87,8 @@ export class MemoryStore {
         await this.db.exec('CREATE INDEX IF NOT EXISTS memory_lookup ON memories(agent_id, timestamp)');
         try { await this.db.exec('ALTER TABLE tasks ADD COLUMN result TEXT'); }
         catch (e) { if (!String(e).includes('duplicate column')) throw e; }
+        try { await this.db.exec('ALTER TABLE tasks ADD COLUMN reported_by TEXT'); }
+        catch (e) { if (!String(e).includes('duplicate column')) throw e; }
         // Migration: add embedding column to existing databases
         try {
             await this.db.exec('ALTER TABLE memories ADD COLUMN embedding TEXT');
@@ -240,13 +242,13 @@ export class MemoryStore {
     }
 
     async report(id:number, status:string, result:string) {
-        await this.db?.run('UPDATE tasks SET status=?, result=? WHERE id=?',[status,result,id]);
+        await this.db?.run('UPDATE tasks SET status=?, result=?, reported_by=assigned_to WHERE id=?',[status,result,id]);
     }
 
     async handOffResearch(id: number, researcher: string, designer: string, result: string) {
         const update = await this.db?.run(
-            "UPDATE tasks SET assigned_to = ?, status = 'review', result = ? WHERE id = ? AND assigned_to = ? AND status = 'in_progress'",
-            [designer, result, id, researcher]
+            "UPDATE tasks SET assigned_to = ?, status = 'review', result = ?, reported_by = ? WHERE id = ? AND assigned_to = ? AND status = 'in_progress'",
+            [designer, result, researcher, id, researcher]
         );
         if (update?.changes !== 1) throw Error('Research task is no longer assigned to Olivia');
     }

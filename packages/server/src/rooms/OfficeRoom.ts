@@ -467,11 +467,12 @@ export class OfficeRoom extends Room<OfficeState> {
                     return;
                 }
                 const reply=await adapter.complete({model:models.task,messages:[
-                    {role:'system',content:'You are '+agent.config.name+', '+agent.config.role+'. Return a concise proposal for Denis in plain technical English. Explain the current behavior, who it affects, the proposed change, one illustrative before and after example if useful, risks, checks still needed and exactly what decision you need. Distinguish verified facts from assumptions. Never invent evidence, screenshots or links. You cannot run code, access repositories or ship changes. Never claim you did. Project notes: '+this.context()},
+                    {role:'system',content:'You are '+agent.config.name+', '+agent.config.role+'. Write a concise report for Denis in Markdown. Use descriptive headings and short paragraphs, lists, or fenced code where useful. Explain current behavior, the proposed change, risks, checks still needed and what decision is needed. Distinguish verified facts from assumptions. Never invent evidence, screenshots or links. You cannot run code, access repositories or ship changes in this task. Project notes: '+this.context()},
                     {role:'user',content:JSON.stringify({past:agent.getRecentMemories(4),chat:this.history.slice(-4).map(m=>[m.sender,m.text.slice(0,350)]),task:title})}
                 ]});
-                if(!reply.content.trim()) throw Error('Empty response');
-                await this.memoryStore.report(task,'review',reply.content);
+                const findings=publicReply(reply.content);
+                if(!findings) throw Error('Empty response');
+                await this.memoryStore.report(task,'review',findings);
                 this.record(id,'Review ready',title);this.speak(id,'Ready for review: '+title);
                 const entry={type:'task_result' as const,content:(title+' — '+reply.content).slice(0,900),timestamp:new Date().toISOString(),importance:0.8};
                 agent.addMemory(entry);

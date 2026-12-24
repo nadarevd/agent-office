@@ -6,6 +6,7 @@ import "./office.css";
 import "./workspace.css";
 import { OfficeChat, useOfficeChat, Portrait, portraits } from "./OfficeChat";
 import { SourceControl } from "./SourceControl";
+import { TaskReport } from "./TaskReport";
 import {
   UsersRound,
   ListChecks,
@@ -27,6 +28,7 @@ type Task = {
   assigned_to: string;
   status: string;
   result?: string;
+  reported_by?: string;
 };
 type Activity = { id: string; kind: string; text: string; at: number };
 type Person = {
@@ -45,6 +47,7 @@ function signal(name: string, detail: unknown) {
 
 export function App() {
   const [detail, inspect] = useState("");
+  const [reportId, setReportId] = useState<number>();
   const [activity, log] = useState<Activity[]>([]);
   const [saved, mark] = useState(0);
   const [roles, setRoles] = useState<Record<string, string>>({});
@@ -181,6 +184,9 @@ export function App() {
   }, []);
   const live = status === "Live";
   const member = people.find((a) => a.id === detail);
+  const reports = tasks.filter(task => !!task.result && ["review", "failed", "completed"].includes(task.status));
+  const memberReports = reports.filter(task => (task.reported_by || task.assigned_to) === member?.id);
+  const selectedReport = memberReports.find(task => task.id === reportId);
   useEffect(() => {
     if (tab !== "Team") {
       inspect("");
@@ -313,7 +319,7 @@ export function App() {
               aria-pressed={t === tab}
               aria-controls={t === tab ? "office-panel" : undefined}
               onClick={() => {
-                if (t === "Team") setTarget("");
+                if (t === "Team") { setTarget(""); setReportId(undefined); }
                 open(t === tab ? "" : t);
               }}
             >
@@ -323,6 +329,7 @@ export function App() {
                 worker?.candidate?.status === "Awaiting approval" && (
                   <i aria-hidden="true" title="Awaiting approval" />
                 )}
+              {t === "Team" && reports.length > 0 && <i aria-hidden="true" title="Teammates have reports" />}
             </button>
           );
         })}
@@ -337,7 +344,9 @@ export function App() {
           aria-label={tab}
         >
           <div className="heading">
-            {member ? (
+            {tab === "Team" && selectedReport ? (
+              <button className="link back" onClick={() => setReportId(undefined)}>← {member?.name}</button>
+            ) : member ? (
               <button className="link back" onClick={() => inspect("")}>
                 ← Team
               </button>
@@ -427,7 +436,8 @@ export function App() {
                 ))}
             </>
           )}
-          {tab === "Team" && member && (
+          {tab === "Team" && selectedReport && <TaskReport title={selectedReport.title} content={selectedReport.result!} />}
+          {tab === "Team" && member && !selectedReport && (
             <div className="profile">
               <div className="profile-title">
                 <Portrait name={member.name} />
@@ -444,6 +454,17 @@ export function App() {
                 error={staffError}
                 member={{ ...member, role: roles[member.id] || "" }}
               />
+              {!!memberReports.length && (
+                <div className="member-reports">
+                  <strong>Shared reports</strong>
+                  {memberReports.map(report => (
+                    <button type="button" key={report.id} onClick={() => setReportId(report.id)}>
+                      <NotebookText /> <span>{report.title}</span>
+                      <small>{report.status === "failed" ? "Failed" : "Report"}</small>
+                    </button>
+                  ))}
+                </div>
+              )}
               <strong>Activity</strong>
               <small>Public events from this session</small>
               {activity
@@ -495,6 +516,9 @@ export function App() {
                 <small>
                   {roles[a.id]} · {a.action}
                 </small>
+                {reports.some(report => (report.reported_by || report.assigned_to) === a.id) && (
+                  <small className="member-report-indicator">Shared reports</small>
+                )}
                 {(a.currentTask || a.thought) && (
                   <p>{a.currentTask || a.thought}</p>
                 )}
