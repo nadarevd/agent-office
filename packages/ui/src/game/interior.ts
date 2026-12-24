@@ -97,19 +97,36 @@ export function interior(c: CanvasRenderingContext2D) {
     r(x + 2, y - 26, w - 4, 14, "#ffca87");
     r(x + 5, y - 22, w - 11, 1, "#efae78");
   }
-  function monitor(x: number, y: number, w = 32) {
-    box(x - 6, y - 5, 12, 6, dark);
-    box(x - w / 2, y - 24, w, 21, dark);
-    r(x - w / 2 + 3, y - 21, w - 6, 14, "#233454");
-    for (let i = 0; i < 4; i++)
-      r(
-        x - w / 2 + 5 + (i % 2) * 2,
-        y - 19 + i * 3,
-        ((i * 7) % (w - 14)) + 4,
-        1,
-        [mint, "#e497d7", cream, mint][i],
-      );
-    box(x - 10, y + 1, 20, 6, "#b8b3ce");
+  // A side-on laptop faces its seat. All offsets use the same native pixels as the people.
+  function station(x: number, dir: number, lab = false) {
+    c.save();
+    c.translate(x, 0);
+    c.scale(dir, 1);
+    const trim = lab ? "#75c4d6" : "#cf835e";
+    r(-10, 110, 50, 5, "#34234b32");
+    box(-11, 91, 13, 21, dark);
+    box(-12, 83, 7, 20, trim);
+    box(-9, 99, 18, 6, trim);
+    box(10, 88, 29, 25, dark);
+    box(12, 93, 24, 16, lab ? "#819ab6" : "#b06954");
+    r(16, 96, 16, 2, ink);
+    r(16, 102, 16, 2, ink);
+    box(6, 80, 35, 13, lab ? "#bed3e2" : "#ffc581");
+    box(8, 81, 23, 6, "#9a9eb8");
+    r(12, 82, 12, 2, ink);
+    r(13, 82, 7, 1, mint);
+    for (let i = 0; i < 6; i++) {
+      r(24 + i, 78 - i * 3, 7, 4, ink);
+      r(25 + i, 78 - i * 3, 2, 3, mint);
+      r(27 + i, 78 - i * 3, 3, 3, "#737495");
+    }
+    r(29, 62, 7, 2, ink);
+    r(30, 70, 2, 3, white);
+    if (lab) {
+      box(33, 76, 6, 9, dark);
+      r(35, 78, 2, 3, mint);
+    } else cup(34, 83);
+    c.restore();
   }
   function chair(x: number, y: number, color: string) {
     box(x - 10, y - 15, 21, 16, color);
@@ -218,24 +235,26 @@ export function interior(c: CanvasRenderingContext2D) {
   plant(186, 67);
   // Studio
   windowPane(250, 7, 138);
-  plant(228, 81);
-  plant(411, 81);
-  for (const x of [280, 360]) {
-    desk(x - 33, 100, 66);
-    monitor(x, 80);
-    cup(x + 20, 85);
-    box(x - 28, 77, 8, 9, cream);
-  }
+  plant(228, 79);
+  plant(411, 79);
+  station(280, -1);
+  station(360, 1);
+  box(302, 77, 36, 29, wood);
+  box(305, 81, 30, 11, cream);
+  box(305, 93, 30, 10, cream);
+  plant(320, 80);
   // Research
   shelves(460, 7, 51);
   windowPane(519, 7, 49);
   shelves(576, 7, 40);
-  desk(464, 104, 142);
-  monitor(491, 82, 42);
-  monitor(566, 82, 44);
-  plant(449, 117);
-  plant(620, 117);
-  for (let i = 0; i < 3; i++) box(522, 61 + i * 8, 19, 9, dark);
+  station(504, -1, true);
+  station(600, -1, true);
+  box(521, 61, 24, 48, dark);
+  for (let i = 0; i < 5; i++) {
+    box(523, 64 + i * 8, 20, 9, ink);
+    r(526, 67 + i * 8, 3, 2, i === 2 ? wood : mint);
+    r(533, 67 + i * 8, 6, 1, cream);
+  }
   // Kitchen
   windowPane(136, 231, 75);
   box(22, 252, 34, 62, "#c9d4e2");
@@ -271,7 +290,7 @@ export function interior(c: CanvasRenderingContext2D) {
     box(x + 2, y - 3, w - 4, 16, "#ee895d");
     for (const dx of [0, w - 10]) box(x + dx, y + 6, 11, 23, wood);
   }
-  sofa(370, 277, 82);
+  sofa(362, 277, 106);
   plant(275, 311);
   plant(487, 311);
   desk(344, 378, 85);

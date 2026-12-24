@@ -72,3 +72,36 @@ it("limits jobs to fixed controls and filters unvalidated model recommendations"
     rmSync(root, { recursive: true, force: true });
   }
 });
+
+it("binds a single review decision to an unchanged base and patch", () => {
+  const root = mkdtempSync(join(tmpdir(), "office-fix-"));
+  try {
+    mkdirSync(join(root, "reports"));
+    const base = "a".repeat(40),
+      patch = "diff";
+    const id = require("node:crypto")
+      .createHash("sha256")
+      .update(base + "\0" + patch)
+      .digest("hex");
+    const worker = new MeadowWorker(root, root);
+    const save = (text: string) =>
+      writeFileSync(
+        join(root, "reports", "state.json"),
+        JSON.stringify({
+          phase: "ready",
+          candidate: { id, base, patch: text, status: "Awaiting approval" },
+          reports: [{ commit: base }],
+        }),
+      );
+    save("altered");
+    expect(() => worker.command({ decision: "Approved", id })).toThrow();
+    save(patch);
+    expect(() => worker.command({ decision: "Approved", id: "bad" })).toThrow();
+    expect(worker.command({ decision: "Approved", id }).candidate.status).toBe(
+      "Approved",
+    );
+    expect(() => worker.command({ decision: "Rejected", id })).toThrow();
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});

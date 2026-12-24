@@ -136,6 +136,14 @@ type Report = {
   findings: { title: string; owner: string; location: string }[];
 };
 export type Worker = {
+  candidate?: {
+    id?: string;
+    status: string;
+    base: string;
+    failed: string[];
+    count: number;
+    patch: string;
+  };
   phase: string;
   paused: boolean;
   queued: boolean;
@@ -161,9 +169,20 @@ export function Reviews({
   error: string;
 }) {
   const send = (action: string) => getColyseusRoom()?.send("worker", action);
-  const busy = ["checking", "fetching", "triage"].includes(w.phase);
+  const fix = w.candidate;
+  const busy = [
+    "checking",
+    "fetching",
+    "triage",
+    "investigating",
+    "implementing",
+    "testing",
+  ].includes(w.phase);
   const phase = (
     {
+      investigating: "Nia is reproducing failures",
+      implementing: "Alice is preparing the patch",
+      testing: "Nia is testing the patch",
       fetching: "Leo is fetching main",
       checking: "Nia is checking Swift",
       triage: "Bob is reviewing findings",
@@ -176,6 +195,63 @@ export function Reviews({
   )[w.phase];
   return (
     <article className="reviews">
+      {fix && (
+        <div className="candidate">
+          <strong>Profile links · {fix.status}</strong>
+          {fix.id && (
+            <>
+              <p>
+                {fix.failed.includes("UppercaseWWW") &&
+                  "Strip uppercase WWW from profile labels. "}
+                {fix.failed.includes("NestedQueryURL") &&
+                  "Keep nested URLs in bare-domain query strings."}
+              </p>
+              <small>
+                Swift checks · {fix.count - fix.failed.length}/{fix.count}{" "}
+                before → {fix.count}/{fix.count} after · {fix.base.slice(0, 7)}
+              </small>
+              <small>
+                Isolated Foundation harness. Full iOS suite pending.
+              </small>
+              <details>
+                <summary>Review patch</summary>
+                <pre>{fix.patch}</pre>
+                <a
+                  download={"meadow-" + fix.base.slice(0, 7) + ".patch"}
+                  href={
+                    "data:text/plain;charset=utf-8," +
+                    encodeURIComponent(fix.patch)
+                  }
+                >
+                  Download patch
+                </a>
+                {fix.status === "Awaiting approval" && (
+                  <>
+                    <p>
+                      Record your decision on this patch only. No merge or
+                      deployment.
+                    </p>
+                    {["Approved", "Rejected"].map((decision, i) => (
+                      <button
+                        key={decision}
+                        disabled={!live || w.phase !== "ready"}
+                        onClick={() =>
+                          getColyseusRoom()?.send("worker", {
+                            decision,
+                            id: fix.id,
+                          })
+                        }
+                      >
+                        {i ? "Reject" : "Approve"}
+                      </button>
+                    ))}
+                  </>
+                )}
+              </details>
+            </>
+          )}
+        </div>
+      )}
       <strong>Meadow code review</strong>
       <p role="status">
         {w.paused
@@ -191,7 +267,8 @@ export function Reviews({
         </small>
       )}
       <small>
-        Checks main every six hours. New commits trigger a read-only review.
+        Checks main every six hours. New commits trigger a review and eligible
+        worktree fixes.
       </small>
       <button
         disabled={

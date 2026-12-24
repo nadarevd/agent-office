@@ -204,13 +204,13 @@ export class OfficeRoom extends Room<OfficeState> {
             }catch{client.send('staff-error','Could not add teammate. Refresh and retry.')}
             finally{hiring=false}
         });
-        const worker=workerFor(this.company.id);
+        const worker=workerFor(this.company.id,this.company.root);
         const syncWorker=()=>{
             if(!worker)return;
             const state=worker.status(),snapshot=JSON.stringify(state);
             if(this.workerState===snapshot)return;
             this.workerState=snapshot;
-            const active=({fetching:'leo',checking:'nia',triage:'bob'} as Record<string,string>)[state.phase]||'';
+            const active=({fetching:'leo',checking:'nia',triage:'bob',investigating:'nia',implementing:'alice',testing:'nia'} as Record<string,string>)[state.phase]||'';
             if(this.workerAgent && this.workerAgent!==active){
                 const prev=this.state.agents.get(this.workerAgent);
                 if(prev?.action==='reviewing')prev.action='idle';
@@ -218,7 +218,7 @@ export class OfficeRoom extends Room<OfficeState> {
             this.workerAgent=active;
             const reviewer=this.state.agents.get(active);
             if(reviewer && reviewer.action==='idle')reviewer.action='reviewing';
-            this.reviewContext=state.reports[0]?'Static review evidence only, not a build or a test run: '+JSON.stringify(state.reports[0]).slice(0,1900):'';
+            this.reviewContext=state.reports[0]?'Static review evidence only, not a build or a test run: '+JSON.stringify({fix:state.candidate&&{status:state.candidate.status,failed:state.candidate.failed,checks:state.candidate.count},report:state.reports[0]}).slice(0,1900):'';
             this.broadcast('worker',state);
         };
         if(worker){

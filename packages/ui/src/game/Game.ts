@@ -217,8 +217,12 @@ export class OfficeScene extends Phaser.Scene {
     const occupied: { x: number; y: number; height: number }[] = [];
     const labels: { x: number; y: number }[] = [];
     for (const { agent: a, sprite: s, tag, speech } of this.avatars.values()) {
+      const seated =
+        a.action !== "walk" && a.y === 8 && [17, 22, 31, 37].includes(a.x);
+      const couch =
+        a.action !== "walk" && a.y === 20 && [24, 26, 28].includes(a.x);
       const tx = point(a.x),
-        ty = point(a.y) + 7;
+        ty = seated ? 103 : couch ? 302 : point(a.y) + 7;
       const vx = tx - s.x,
         vy = ty - s.y,
         d = Math.hypot(vx, vy);
@@ -232,12 +236,45 @@ export class OfficeScene extends Phaser.Scene {
             ? 7
             : 0
         : 0;
-      s.setFlipX(row === 14 && a.direction === "left").setFrame(
-        row + (walk ? [0, 1, 2, 1][Math.floor(time / 125) % 4] : 1),
+      s.setFlipX(
+        seated ? a.x !== 22 : row === 14 && a.direction === "left",
+      ).setFrame(
+        seated
+          ? 15
+          : row + (walk ? [0, 1, 2, 1][Math.floor(time / 125) % 4] : 1),
       );
       const x = screenX(s.x),
         y = screenY(s.y);
-      const caption = a.name + (a.action === "thinking" ? " …" : "");
+      if (d < 1 && (seated || couch)) {
+        const left = Math.round(s.x),
+          bottom = Math.round(s.y);
+        const g = this.props;
+        if (seated) {
+          const dir = a.x === 22 ? 1 : -1;
+          const dy = Math.floor(time / 180) % 2;
+          g.fillStyle(0x342e4a).fillRect(left - 5, bottom - 5, 10, 6);
+          g.fillStyle(0xf4bb8b).fillRect(
+            left + (dir === 1 ? 4 : -10),
+            bottom - 14 + dy,
+            6,
+            3,
+          );
+          g.fillStyle(0x373052).fillRect(
+            left + (dir === 1 ? 3 : -6),
+            bottom - 4,
+            4,
+            8,
+          );
+        } else {
+          g.fillStyle(0xec975d).fillRect(left - 7, bottom - 5, 14, 6);
+          for (const offset of [-5, 1])
+            g.fillStyle(0x413252)
+              .fillRect(left + offset, bottom - 6, 4, 8)
+              .fillStyle(0x27243a)
+              .fillRect(left + offset, bottom, 5, 3);
+        }
+      }
+      const caption = a.name;
       if (tag.textContent !== caption) tag.textContent = caption;
       let tyLabel = y + (z < 1 ? 19 : 23);
       for (const l of labels)
@@ -278,16 +315,28 @@ export class OfficeScene extends Phaser.Scene {
           reviewing: "*reviewing Meadow*",
         } as Record<string, string>
       )[a.action];
-      const words = a.thought || action;
+      const typing = a.action === "thinking";
+      speech.classList.toggle("typing", typing);
+      const words = typing ? "Typing…" : a.thought || action;
       speech.hidden = !words || x < 0 || x > w || y < 0 || y > h;
       if (!speech.hidden) {
-        speech.classList.toggle("aside-action", !a.thought);
+        speech.classList.toggle("aside-action", !typing && !a.thought);
         const msg = speech.querySelector("span")!;
-        if (msg.textContent !== words) msg.textContent = words;
+        if (typing) {
+          if (!msg.querySelector("i")) {
+            msg.replaceChildren(
+              ...[1, 2, 3].map(() => document.createElement("i")),
+            );
+            msg.setAttribute("aria-label", "Typing");
+          }
+        } else if (msg.textContent !== words) {
+          msg.removeAttribute("aria-label");
+          msg.textContent = words;
+        }
         const bx = Phaser.Math.Clamp(
           x,
-          Math.min(145, w / 2),
-          Math.max(w - 145, w / 2),
+          Math.min(typing ? 32 : 145, w / 2),
+          Math.max(w - (typing ? 32 : 145), w / 2),
         );
         let by = Math.max(140, screenY(s.y - 32));
         const height = speech.offsetHeight;

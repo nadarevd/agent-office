@@ -8,6 +8,7 @@ import subprocess as sp
 import tempfile
 import time
 import urllib.request
+from meadow_fixes import investigate
 
 ROOT = Path(__file__).resolve().parent
 OUT = ROOT / "reports"
@@ -175,6 +176,8 @@ def main():
                    "+refs/heads/main:refs/remotes/origin/main"], 120)
         commit = run(GIT+["rev-parse", "refs/remotes/origin/main"]).decode().strip()
         state.update(checked=now, next=now+21600)
+        if state.get("candidate", {}).get("base") != commit:
+            state.pop("candidate", None)
         if requested or not state["reports"] or state["reports"][0]["commit"] != commit:
             state.update(phase="checking")
             publish(state)
@@ -189,6 +192,15 @@ def main():
             except Exception:
                 pass  # The deterministic report remains usable when inference is unavailable.
             state["reports"] = [report, *state["reports"][:9]]
+        def progress(phase):
+            if not healthy() or (QUEUE / "paused").exists():
+                raise RuntimeError("worker paused")
+            state.update(phase=phase)
+            publish(state)
+        try:
+            state["candidate"] = investigate(ROOT, commit, progress)
+        except Exception as exc:
+            state["candidate"] = dict(base=commit,status="Blocked · "+type(exc).__name__)
         state.update(phase="ready",retryAfter=now+120)
         state.pop("error",None)
     except Exception as exc:
