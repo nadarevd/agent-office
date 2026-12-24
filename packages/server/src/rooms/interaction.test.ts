@@ -9,6 +9,9 @@ it('distinguishes directions from discussion and negated instructions', () => {
     expect(destination('Join me in the research area')).toBe('research');
     expect(destination('Go to the collaboration area')).toBe('lounge');
     expect(destination('Head over to the kitchen')).toBe('pantry');
+    expect(destination('Go back to your respective offices and do your research')).toBe('home');
+    expect(destination('Everyone, return to your work areas')).toBe('home');
+    expect(destination('Olivia, come here')).toBe('meeting');
     expect(destination('Do not meet me in the meeting room')).toBeUndefined();
     expect(destination('Can we redecorate the meeting room?')).toBeUndefined();
 });

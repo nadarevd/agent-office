@@ -6,9 +6,15 @@ import { Agent, Office, OfficeConfig, ConversationMessage, CompletionRequest } f
 import {adapter,models,provider,knowledge} from '../runtime';
 import { ToolExecutor } from '../tools/ToolExecutor';
 import { collectMeadowEvidence } from '../tools/MeadowResearch';
+import { simulatorEnabled, useSimulator } from '../tools/Simulator';
 import { MemoryStore, ChatLine } from '../memory/MemoryStore';
 
-import { facing, advance, destination, places, recipients, route, seat } from './interaction';
+import { facing, advance, destination, places, recipients, route, seat, Zone } from './interaction';
+
+function homeZone(role: string, index: number): Zone {
+    const defaults: Zone[] = ['desks','desks','lounge','research','research','pantry','lounge'];
+    return /\bresearch/i.test(role) ? 'research' : defaults[index] ?? 'desks';
+}
 
 interface ChatTurn {
     peer?:string; board?:boolean;
@@ -57,8 +63,7 @@ export class OfficeRoom extends Room<OfficeState> {
     private workerAgent='';
     private home(id:string){
         const index=Array.from(this.coreAgents.keys()).indexOf(id);
-        const homes=['desks','desks','lounge','research','research','pantry','lounge'] as const;
-        return seat(homes[index],index);
+        return seat(homeZone(this.coreAgents.get(id)!.config.role, index),index);
     }
     private breaks=new Map<string,{activity:string;until:number}>();
     private pair?:{ids:string[];line?:string;until:number};
@@ -191,10 +196,9 @@ export class OfficeRoom extends Room<OfficeState> {
             this.state.createAgent(id, name);
             const state = this.state.agents.get(id);
             if(state){
-                const homes = ['desks','desks','lounge','research','research','pantry','lounge'] as const;
                 const slot=this.coreAgents.size;
                 state.avatar=avatar??saved?.avatar??(id==='alice'?1:id==='bob'?0:slot);
-                Object.assign(state,seat(homes[slot],slot));state.direction=facing(state);
+                Object.assign(state,seat(homeZone(role,slot),slot));state.direction=facing(state);
             }
 
             const coreAgent = new Agent({
@@ -212,6 +216,7 @@ export class OfficeRoom extends Room<OfficeState> {
                 },
                 capabilities: [
                     { name: 'web_search', description: 'Search the web for information' },
+                    ...(simulatorEnabled() ? [{ name: 'ios_simulator', description: 'Inspect or boot the shared Office iPhone simulator. Params: { action: "status" or "boot" }. Use a simulator screenshot task for visual inspection.' }] : []),
                     { name: 'write_note', description: 'Write a note or memo' },
                     { name: 'create_task', description: 'Create a task and assign it to yourself or another agent' },
                     { name: 'hire_agent', description: 'Hire a new team member (intern, developer, designer). Params: { name: string, role: string }' }
@@ -382,6 +387,7 @@ export class OfficeRoom extends Room<OfficeState> {
             if(consult)this.move(id,{x:10,y:2});
             const research = this.company.id === 'meadow' && id === 'olivia' &&
                 provider === 'ollama' && process.env.OFFICE_OLIVIA_RESEARCH === 'yes';
+            const simulator = /\b(?:iOS|iPhone|Xcode|Office)\s+simulator\b/i.test(title);
             this.running.add(id);
             agent.currentTask=state.currentTask=title;this.record(id,'Task',title);
             state.action=this.paths.has(id)?'walk':'work';
@@ -391,6 +397,26 @@ export class OfficeRoom extends Room<OfficeState> {
                 await this.memoryStore.assignTask(task,id);
                 this.broadcast('tasks-sync',await this.memoryStore.getTasks());
                 if(consult)for(let tries=0;tries<85&&this.paths.has(id);tries++)await new Promise(resolve=>setTimeout(resolve,100));
+                if (simulator) {
+                    const capture = /\b(?:screenshot|inspect|visual|appearance)\b/i.test(title);
+                    const boot = /\b(?:boot|start|turn on)\b/i.test(title);
+                    this.record(id, 'Simulator', capture ? 'Inspecting the Office iPhone' : boot ? 'Booting the Office iPhone' : 'Checking the Office iPhone');
+                    if (capture && boot) await useSimulator('boot');
+                    const result = await useSimulator(capture ? 'screenshot' : boot ? 'boot' : 'status');
+                    let findings = result.text;
+                    if (result.image && provider === 'ollama') {
+                        const reply = await adapter.complete({ model: models.task, maxTokens: 450, messages: [
+                            { role: 'system', content: 'Describe only what is visible in the simulator screenshot. Explain which parts of the requested check require additional interaction. Output only final observations.' },
+                            { role: 'user', content: title, images: [result.image] }
+                        ] });
+                        const observation = publicReply(reply.content);
+                        if (observation) findings += '\n\n' + observation;
+                    }
+                    await this.memoryStore.report(task, 'review', findings);
+                    this.record(id, 'Review ready', title);
+                    this.speak(id, result.text);
+                    return;
+                }
                 if (research) {
                     const designer = this.coreAgents.get('maya');
                     if (!designer) throw Error('Maya is missing from the team');
@@ -426,7 +452,9 @@ export class OfficeRoom extends Room<OfficeState> {
                 agent.addMemory(entry);
                 await this.memoryStore.saveMemory(id,entry,this.sessionId);
             } catch {
-                this.record(id,'Task failed',title);if(task>0) await this.memoryStore.report(task,'failed',research
+                this.record(id,'Task failed',title);if(task>0) await this.memoryStore.report(task,'failed',simulator
+                    ? 'The Office simulator could not complete the request. Use a status task to check it, then retry.'
+                    : research
                     ? 'Research did not reach Maya. Check the source, browser and local model, then retry.'
                     : 'Check provider, model, context size and connection.');
             } finally {
@@ -506,21 +534,24 @@ export class OfficeRoom extends Room<OfficeState> {
             return;
         }
         if (zone&&!(zone==="lounge"&&ids.length===2&&joint)) {
+            if (!ids.length) return;
+            if (this.pair?.ids.some(id => ids.includes(id))) this.finishPair();
             for (const id of ids) {
                 const index = team.findIndex(a => a.id === id);
                 const state = this.state.agents.get(id)!;
-                if(this.pair?.ids.includes(id))this.finishPair();
                 this.breaks.delete(id);
                 this.nextBreak=Date.now()+180000;
-                const path = route(state, seat(zone, index), index);
+                const path = route(state, zone === 'home' ? this.home(id) : seat(zone, index), index);
                 this.paths.set(id, path);
                 state.action = path.length ? 'walk' : 'idle';
-                const place = places[zone].label;this.record(id,'Location','Heading to the '+place);
-                if (ids.length === 1) this.speak(id, path.length ? 'On my way to the ' + place + '.' : 'I’m already at the ' + place + '.');
+                const place = zone === 'home' ? 'my work area' : 'the ' + places[zone].label;
+                this.record(id,'Location',(path.length ? 'Heading to ' : 'Already at ')+place);
+                if (ids.length === 1) this.speak(id, path.length ? 'On my way to ' + place + '.' : 'I’m already at ' + place + '.');
             }
             if (ids.length > 1) {
                 const moving = ids.some(id => this.paths.get(id)?.length);
-                this.speak(ids[0], (moving ? 'We’re heading to the ' : 'We’re at the ') + places[zone].label + '.');
+                const place = zone === 'home' ? 'our work areas' : 'the ' + places[zone].label;
+                this.speak(ids[0], (moving ? 'We’re heading to ' : 'We’re at ') + place + '.');
             }
             return;
         }
@@ -655,7 +686,9 @@ export class OfficeRoom extends Room<OfficeState> {
         this.coreAgents.forEach((coreAgent, id) => {
             if (provider==='ollama' && (this.running.size || Array.from(this.thinkingLocks.values()).some(Boolean))) return;
             if (!this.pair && !this.running.has(id) && !this.thinkingLocks.get(id) && this.steps.delete(id)) {
-                coreAgent.config.inference.systemPrompt = 'Team discussion. For a concrete dependency, use talk with a teammate name and ask one specific question. For project facts use the approved notes. Tools: create_task, hire_agent, write_note. For a status update, choose talk with target Denis and put the complete reply in message. '+this.context();
+                coreAgent.config.inference.systemPrompt = 'Team discussion. For a concrete dependency, use talk with a teammate name and ask one specific question. For project facts use the approved notes. Tools: create_task, hire_agent, write_note.' +
+                    (simulatorEnabled() ? ' Use ios_simulator with action status or boot when requested for an iOS simulator task.' : '') +
+                    ' For a status update, choose talk with target Denis and put the complete reply in message. '+this.context();
                 this.thinkingLocks.set(id, true);
 
                 const agentState = this.state.agents.get(id);
@@ -757,6 +790,13 @@ export class OfficeRoom extends Room<OfficeState> {
                                     `"${title}" is now owned by ${targetAgent.config.name}.`,
                                     targetId
                                 );
+                            }
+                        } else if (decision.toolCall.name === 'ios_simulator') {
+                            const action = decision.toolCall.params?.action;
+                            if (simulatorEnabled() && (action === 'status' || action === 'boot')) {
+                                const result = await useSimulator(action).catch(() => undefined);
+                                this.record(id, 'Simulator', result?.text ?? 'Simulator operation failed');
+                                this.speak(id, result?.text ?? 'The Office simulator did not respond.');
                             }
                         } else if(decision.toolCall.name==='hire_agent'){
                             this.speak(id,'You can add a teammate from Team.');

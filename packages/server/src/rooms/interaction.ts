@@ -8,14 +8,20 @@ export const places: Record<Zone, { label: string }> = {
   pantry: { label: "pantry" },
   lounge: { label: "collaboration room" },
 };
-export function destination(text: string): Zone | undefined {
+export function destination(text: string): Zone | "home" | undefined {
   if (/\b(?:don['’]t|do not|not|never|avoid|won['’]t|can['’]t)\b/i.test(text))
     return;
+  if (/\b(?:come|(?:come|gather|join us)\s+over|gather|meet me|join me)\s+here\b/i.test(text))
+    return "meeting";
+  if (/\b(?:go|head|walk|return)\s+(?:back\s+)?home\b/i.test(text))
+    return "home";
   const request = text.match(
     /\b(?:meet(?: me| us)?|gather|join(?: me| us)?|come|head|go|move|walk|return|back|let['’]s meet)\s+(?:(?:back|over)\s+)?(?:to|at|in|by|into|around)\s+(?:(?:the|your|our|my|a)\s+)?(.+)/i,
   );
   if (!request) return;
-  const where = request[1];
+  const where = request[1].replace(/^(?:their|his|her|your)\s+/i, "").replace(/^respective\s+/i, "");
+  if (/^(?:offices?|own\s+(?:desks?|workstations?|seats?|offices?)|assigned\s+(?:desks?|seats?|work\s*areas?)|work\s*areas?)\b/i.test(where))
+    return "home";
   if (/^(?:meeting|conference|board\s?room|table)\b/i.test(where))
     return "meeting";
   if (/^(?:desk|workstation|seat)s?\b|^(?:work|studio)\b/i.test(where))
