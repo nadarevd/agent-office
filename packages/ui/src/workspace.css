@@ -1,0 +1,902 @@
+/* Neutral workspace chrome. The game keeps its native palette. */
+:root {
+  --bar: calc(60px + env(safe-area-inset-top));
+  --drawer: clamp(364px, 30vw, 480px);
+  --panel-nav: 60px;
+  --panel-top: calc(var(--bar) + var(--panel-nav));
+  --edge: #e5e5e5;
+  --muted: #686868;
+  --surface: #f5f5f5;
+  --ink: #181818;
+  --inset: 0px;
+}
+body.panel-open {
+  --inset: var(--drawer);
+}
+body,
+html {
+  background: #fafafa !important;
+}
+body #phaser-container {
+  left: 0;
+  top: var(--bar);
+  right: var(--inset);
+  background-color: #f9f9f9;
+  background-image: radial-gradient(#dedede 0.8px, transparent 0.95px);
+  background-size: 18px 18px;
+}
+#ui-root {
+  font:
+    14px/1.52 -apple-system,
+    BlinkMacSystemFont,
+    "Segoe UI",
+    sans-serif;
+  color: var(--ink);
+  --rim: #ddd;
+  --base: white;
+  --gold: #222;
+}
+#ui-root * {
+  box-sizing: border-box;
+}
+#ui-root :is(header, nav, strong) {
+  font-family: inherit;
+}
+#ui-root :where(header, aside, nav, .panel, .new-company) {
+  border: 0;
+  box-shadow: none;
+  background: white;
+  border-radius: 0;
+}
+#ui-root svg {
+  width: 18px;
+  height: 18px;
+  stroke-width: 1.8;
+  flex-shrink: 0;
+}
+#ui-root :is(button, input, textarea, select) {
+  font: inherit;
+  color: inherit;
+  background: white;
+  min-height: 36px;
+  border-radius: 9px;
+  border: 1px solid var(--edge);
+  padding: 7px 11px;
+}
+#ui-root button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  font-size: 13px;
+  font-weight: 500;
+  white-space: nowrap;
+}
+#ui-root button:enabled:hover,
+#ui-root summary:hover {
+  background: #f1f1f1;
+  color: #111;
+}
+#ui-root :focus-visible {
+  outline: 2px solid #999;
+  outline-offset: 2px;
+}
+#ui-root :disabled {
+  opacity: 0.45;
+}
+#ui-root header {
+  top: 0;
+  left: 0;
+  width: 100%;
+  max-width: none;
+  height: var(--bar);
+  padding: env(safe-area-inset-top) 21px 0;
+  gap: 11px;
+  border-bottom: 1px solid var(--edge);
+  z-index: 5;
+}
+#ui-root header strong {
+  font-size: 15px;
+  letter-spacing: -0.45px;
+}
+header img {
+  image-rendering: pixelated;
+}
+.crumb {
+  color: #aaa;
+}
+.grow {
+  flex: 1;
+}
+#ui-root .company {
+  border: none;
+  font-weight: 600;
+  max-width: 28vw;
+  padding: 5px;
+  cursor: pointer;
+}
+#ui-root header > button {
+  border: 0;
+  color: #565656;
+  opacity: 1;
+  font-size: 12px;
+  background: var(--surface);
+  border-radius: 20px;
+  min-height: 28px;
+}
+#ui-root header > button:before {
+  background: #444;
+  margin: 0;
+  width: 6px;
+  height: 6px;
+}
+#ui-root .new-company {
+  top: calc(var(--bar) - 4px);
+  left: 14px;
+  box-shadow: 0 10px 40px #0002;
+  border-radius: 16px;
+  border: 1px solid var(--edge);
+  padding: 20px;
+}
+#ui-root nav {
+  inset: var(--bar) 0 auto auto;
+  transform: none;
+  width: var(--drawer);
+  height: var(--panel-nav);
+  align-items: center;
+  justify-content: space-evenly;
+  padding: 4px;
+  gap: 4px;
+  border-left: 1px solid var(--edge);
+  border-bottom: 1px solid var(--edge);
+  z-index: 5;
+}
+#ui-root nav button {
+  position: relative;
+  flex-direction: column;
+  gap: 4px;
+  height: 50px;
+  width: 65px;
+  padding: 0 4px;
+  font-size: 11px;
+  color: #656565;
+  border: 0;
+  background: none;
+  border-radius: 12px;
+}
+#ui-root nav svg {
+  width: 20px;
+  height: 20px;
+}
+#ui-root nav button[aria-pressed="true"] {
+  background: #181818;
+  color: white;
+}
+nav i {
+  position: absolute;
+  top: 6px;
+  right: 9px;
+  border-radius: 50%;
+  width: 6px;
+  height: 6px;
+  background: currentColor;
+}
+#ui-root aside {
+  top: auto;
+  bottom: 18px;
+  left: calc((100% - var(--inset)) / 2);
+  right: auto;
+  transform: translateX(-50%);
+  border: 1px solid var(--edge);
+  border-radius: 14px;
+  box-shadow: 0 2px 8px #0000000c;
+  flex-direction: row;
+  padding: 3px;
+}
+#ui-root aside button,
+#ui-root .heading button {
+  border: none;
+  padding: 0;
+  min-width: 34px;
+  min-height: 34px;
+}
+#ui-root aside button {
+  color: #444;
+}
+#ui-root .panel {
+  inset: var(--panel-top) 0 0 auto;
+  width: var(--drawer);
+  max-height: none;
+  border-left: 1px solid var(--edge);
+  padding: 0 20px 20px;
+}
+#ui-root .heading {
+  height: 61px;
+  flex-shrink: 0;
+  font-size: 17px;
+  letter-spacing: -0.5px;
+  border-bottom: 1px solid var(--edge);
+  margin: 0 -20px 16px;
+  padding: 0 14px 0 21px;
+  z-index: 2;
+}
+#ui-root .heading button {
+  color: var(--muted);
+}
+#ui-root small,
+.privacy {
+  font-size: 12px;
+  color: var(--muted);
+  line-height: 1.55;
+}
+#ui-root .link {
+  background: transparent;
+  border: none;
+  font-weight: 600;
+  padding: 0;
+  color: #303030;
+}
+#ui-root input,
+#ui-root textarea {
+  padding: 12px;
+  resize: vertical;
+}
+#ui-root ::placeholder {
+  color: #777;
+}
+#ui-root :is(form, .candidate) > div > button:last-child,
+#ui-root .candidate > button:first-of-type,
+#ui-root .composer button[aria-label="Send"] {
+  background: #181818;
+  color: white;
+  border-color: #181818;
+}
+#ui-root form:not(.composer) {
+  margin: 14px 0 22px;
+}
+#ui-root article,
+#ui-root .reviews details,
+#ui-root .finding {
+  border-color: var(--edge);
+}
+#ui-root article {
+  padding: 18px 0;
+}
+#ui-root summary {
+  font-size: 13px;
+  color: #343434;
+}
+#ui-root .candidate {
+  border-color: var(--edge);
+  padding: 0 0 18px;
+}
+#ui-root .candidate pre,
+#ui-root .example {
+  background: #f6f6f6;
+  color: #262626;
+  border-radius: 12px;
+  border: 1px solid #e9e9e9;
+}
+#ui-root .example code {
+  color: #444;
+  user-select: text;
+}
+#ui-root .candidate > button {
+  margin-top: 6px;
+}
+#ui-root .member {
+  display: grid;
+  grid-template-columns: 40px 1fr;
+  gap: 2px 12px;
+  align-items: center;
+}
+#ui-root .member > * {
+  grid-column: 2;
+}
+#ui-root .member .portrait {
+  grid-column: 1;
+  grid-row: 1/3;
+  width: 40px;
+  height: 40px;
+}
+#ui-root .member button {
+  justify-self: start;
+  min-height: 28px;
+}
+#ui-root .member .link {
+  font-size: 15px;
+}
+#ui-root .member p {
+  font-size: 13px;
+  max-height: 125px;
+  overflow: auto;
+}
+#ui-root .member.selected {
+  background: #f7f7f7;
+  margin: 0 -12px;
+  padding: 14px 12px;
+  border-radius: 12px;
+}
+.portrait {
+  display: inline-grid;
+  place-items: center;
+  flex: none;
+  background: #f2f2f2;
+  border-radius: 50%;
+  width: 30px;
+  height: 30px;
+  padding: 4px;
+  image-rendering: pixelated;
+}
+#ui-root .panel.chat {
+  display: flex;
+  flex-direction: column;
+  padding-bottom: 0;
+  overflow: hidden;
+}
+.chat .heading {
+  margin-bottom: 0 !important;
+}
+.thread {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+}
+.transcript {
+  flex: 1;
+  overflow-y: auto;
+  min-height: 0;
+  margin: 0 -20px;
+  padding: 22px 20px;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+  user-select: text;
+}
+.welcome {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  text-align: center;
+  height: 100%;
+  gap: 6px;
+  color: #707070;
+  font-size: 13px;
+}
+.welcome strong {
+  font-size: 19px;
+  color: #202020;
+  letter-spacing: -0.6px;
+}
+#ui-root .welcome svg {
+  width: 30px;
+  height: 30px;
+  color: #222;
+  margin-bottom: 8px;
+}
+.line {
+  display: flex;
+  align-items: flex-start;
+  gap: 9px;
+  margin-bottom: 17px;
+}
+.line-body {
+  flex: 1;
+  min-width: 0;
+}
+.line-body b {
+  display: block;
+  font-size: 13px;
+  margin: 4px 0 6px;
+}
+.words {
+  white-space: pre-wrap;
+  line-height: 1.62;
+  overflow-wrap: anywhere;
+}
+.mine {
+  justify-content: flex-end;
+}
+.mine .line-body {
+  max-width: 88%;
+  flex: none;
+}
+.mine .words {
+  padding: 9px 15px;
+  background: #f1f1f1;
+  border-radius: 19px;
+}
+.actions {
+  display: flex;
+  margin-top: 4px;
+}
+.mine .actions {
+  justify-content: flex-end;
+}
+#ui-root .actions button {
+  border: 0;
+  min-height: 26px;
+  padding: 4px;
+  color: #737373;
+}
+#ui-root .actions svg {
+  width: 15px;
+  height: 15px;
+}
+.chat-foot {
+  position: relative;
+  padding-bottom: max(18px, env(safe-area-inset-bottom));
+}
+#ui-root .jump {
+  position: absolute;
+  bottom: calc(100% + 10px);
+  left: 50%;
+  transform: translateX(-50%);
+  border-radius: 50%;
+  padding: 7px;
+  box-shadow: 0 2px 8px #0001;
+}
+#ui-root .jump:disabled {
+  display: none;
+}
+.shortcuts {
+  display: flex;
+  gap: 6px;
+  flex-wrap: wrap;
+  margin: 8px 0 10px;
+}
+#ui-root .shortcuts button {
+  font-size: 12px;
+  color: #484848;
+  border-radius: 18px;
+  padding: 6px 9px;
+  min-height: 31px;
+}
+#ui-root .shortcuts svg {
+  width: 14px;
+  height: 14px;
+}
+#ui-root .composer {
+  padding: 11px 11px 9px;
+  border: 1px solid #dcdcdc;
+  box-shadow: 0 2px 5px #00000008;
+  border-radius: 21px;
+  margin: 0;
+}
+.composer:focus-within {
+  border-color: #aaa !important;
+}
+#ui-root .composer textarea {
+  min-height: 40px;
+  border: none;
+  resize: none;
+  outline: none;
+  padding: 4px 5px;
+  line-height: 1.5;
+}
+#ui-root .composer button[aria-label="Send"] {
+  border-radius: 50%;
+  min-width: 34px;
+  min-height: 34px;
+  padding: 7px;
+}
+.mentions {
+  position: relative;
+}
+#ui-root .mentions summary {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--muted);
+  padding: 6px;
+  font-weight: 500;
+  border-radius: 8px;
+}
+#ui-root .mentions > div {
+  position: absolute;
+  left: 0;
+  bottom: 40px;
+  border: 1px solid var(--edge);
+  box-shadow: 0 4px 20px #0001;
+  background: white;
+  padding: 4px;
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  border-radius: 12px;
+  max-height: 35dvh;
+  overflow: auto;
+  gap: 0;
+}
+#ui-root .mentions button {
+  background: white;
+  color: #222;
+  justify-content: flex-start;
+  border: none;
+}
+#ui-root .mentions button:hover {
+  background: #eee;
+}
+#ui-root #briefing {
+  background: none;
+  border: 0;
+  min-height: 0;
+  padding: 0;
+}
+#ui-root #briefing > span,
+.activity-hint {
+  background: white;
+  border: 1px solid #ddd;
+  box-shadow: 0 4px 18px #0002;
+  color: #222;
+}
+.person-label,
+.room-label {
+  color: #222;
+  background: white;
+  border: 1px solid #0002;
+  box-shadow: 0 2px 4px #0001;
+  border-radius: 7px;
+  font: 600 12px/1.4 system-ui;
+}
+.room-label {
+  background: #262626;
+  color: white;
+  font-size: 11px;
+}
+.person-label:enabled:hover {
+  background: #222;
+  color: white;
+}
+@media (max-width: 960px) {
+  :root {
+    --bar: calc(54px + env(safe-area-inset-top));
+    --drawer: min(430px, 100%);
+  }
+  body.panel-open {
+    --inset: 0px;
+  }
+  #ui-root .panel {
+    padding-bottom: max(20px, env(safe-area-inset-bottom));
+    box-shadow: -10px 0 30px #0001;
+  }
+  #ui-root aside {
+    bottom: max(18px, env(safe-area-inset-bottom));
+  }
+  #ui-root input,
+  #ui-root textarea,
+  #ui-root select {
+    font-size: 16px;
+  }
+}
+@media (max-width: 600px) {
+  :root {
+    --drawer: 100%;
+  }
+  body #phaser-container {
+    top: var(--panel-top);
+  }
+  #ui-root header {
+    gap: 6px;
+    padding-inline: 12px;
+  }
+  header > strong,
+  .crumb {
+    display: none;
+  }
+  #ui-root .company {
+    max-width: 42vw;
+  }
+  #ui-root .panel {
+    border: none;
+  }
+  #ui-root .heading {
+    height: 50px;
+  }
+  #ui-root .shortcuts button {
+    font-size: 11px;
+  }
+  #ui-root .chat-foot {
+    padding-bottom: 10px;
+  }
+}
+
+#ui-root header > button:disabled {
+  opacity: 1;
+}
+#ui-root .new-task {
+  width: 100%;
+  margin: 0 0 16px;
+  border-radius: 12px;
+  min-height: 42px;
+}
+#ui-root .new-task[aria-expanded="false"] {
+  color: #fff;
+  background: #191919;
+}
+#ui-root .new-task[aria-expanded="false"]:hover {
+  background: #393939;
+}
+#ui-root .words p {
+  margin: 0;
+}
+#ui-root .panel .candidate strong {
+  font-size: 15px;
+}
+#ui-root .panel .candidate > strong:first-child {
+  display: block;
+  font-size: 17px;
+  letter-spacing: -0.35px;
+}
+#ui-root .panel.notes article p {
+  font-size: 15px;
+}
+#ui-root header > img {
+  border-radius: 7px;
+}
+#ui-root .hire summary {
+  border: 1px solid #e5e5e5;
+  border-radius: 10px;
+  padding: 9px 12px;
+  margin-bottom: 10px;
+}
+#ui-root .member .link svg {
+  width: 14px;
+  height: 14px;
+  color: #888;
+}
+#ui-root .composer button[aria-label="Send"]:not(:disabled):hover {
+  background: #444;
+}
+#ui-root .chat .line .actions {
+  min-height: 26px;
+}
+#ui-root .transcript .line .words * {
+  white-space: pre-wrap;
+}
+@media (max-width: 480px) {
+  #ui-root .panel {
+    padding-inline: 15px;
+  }
+  #ui-root .heading,
+  #ui-root .transcript {
+    margin-inline: -15px;
+  }
+}
+
+/* Dark shell, including native selects, focus states and scrollbars. */
+:root {
+  color-scheme: dark;
+  --edge: #303030;
+  --muted: #aaa;
+  --surface: #272727;
+  --ink: #f2f2f2;
+}
+body,
+html {
+  background: #111 !important;
+}
+body #phaser-container {
+  background-color: #111;
+  background-image: radial-gradient(#282828 0.8px, transparent 0.95px);
+}
+#ui-root {
+  --base: #191919;
+  --rim: #393939;
+  --gold: #eee;
+}
+#ui-root :is(header, nav, aside, .panel, .new-company) {
+  background: #191919;
+}
+#ui-root :is(button, input, textarea, select) {
+  background: #232323;
+  color: #eee;
+}
+#ui-root :is(header, aside, .heading) button,
+#ui-root .company,
+#ui-root .link {
+  background: transparent;
+  color: #ededed;
+}
+#ui-root header > button:disabled {
+  background: #282828;
+  color: #ccc;
+}
+#ui-root header > button:before {
+  background: #ccc;
+}
+#ui-root nav button {
+  color: #aaa;
+}
+#ui-root nav button[aria-pressed="true"],
+#ui-root .new-task[aria-expanded="false"],
+#ui-root .candidate > button:first-of-type,
+#ui-root form > div > button:last-child,
+#ui-root .composer button[aria-label="Send"] {
+  background: #eee;
+  color: #151515;
+  border-color: #eee;
+}
+#ui-root button:enabled:hover,
+#ui-root summary:hover,
+#ui-root .mentions button:hover,
+#ui-root .new-task[aria-expanded="false"]:hover,
+#ui-root .composer button[aria-label="Send"]:not(:disabled):hover {
+  background: #393939;
+  color: white;
+}
+#ui-root
+  :is(
+    .member.selected,
+    .example,
+    .candidate pre,
+    .mentions > div,
+    .mentions button,
+    .composer,
+    .mine .words
+  ),
+.portrait {
+  background: #262626;
+  color: #eee;
+  border-color: #393939;
+}
+#ui-root .composer textarea {
+  background: transparent;
+}
+#ui-root .composer:focus-within {
+  border-color: #696969 !important;
+}
+#ui-root
+  :is(
+    summary,
+    .welcome strong,
+    .example code,
+    .shortcuts button,
+    .actions button
+  ) {
+  color: #ddd;
+}
+#ui-root :is(.welcome, .mentions summary),
+#ui-root ::placeholder {
+  color: #aaa;
+}
+#ui-root .hire summary {
+  border-color: var(--edge);
+}
+#ui-root .actions button {
+  background: none;
+}
+#ui-root #briefing {
+  background: transparent;
+}
+#ui-root #briefing > span,
+.activity-hint,
+.person-label,
+.room-label {
+  background: #222;
+  color: #f4f4f4;
+  border-color: #444;
+  box-shadow: 0 2px 6px #0003;
+}
+#ui-root :is(.company, select) option {
+  background: #222;
+  color: #eee;
+}
+#ui-root .candidate .example {
+  background: #242424;
+}
+
+#ui-root .welcome svg {
+  color: #bfbfbf;
+}
+#ui-root .composer button[aria-label="Send"]:enabled {
+  background: #eee;
+  color: #151515;
+}
+#ui-root .composer button[aria-label="Send"]:enabled:hover {
+  background: #ccc;
+  color: #111;
+}
+#ui-root .mentions button:last-child {
+  background: transparent;
+  color: #eee;
+}
+#ui-root header .new-company button:before {
+  display: none;
+}
+#ui-root .new-company p {
+  color: #ccc;
+}
+@media (max-width: 600px) {
+  #ui-root .panel {
+    left: 0;
+    right: 0;
+    width: auto;
+  }
+}
+
+#ui-root .member {
+  cursor: pointer;
+}
+.profile-title {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  margin-bottom: 16px;
+}
+.profile-title strong {
+  font-size: 21px;
+}
+.profile-title .portrait {
+  width: 55px;
+  height: 55px;
+}
+.profile > .hire {
+  margin-bottom: 24px;
+}
+.profile article {
+  padding: 12px 0 !important;
+}
+.profile article p {
+  margin: 0;
+}
+.cast {
+  display: grid;
+  grid-template-columns: repeat(6, 1fr);
+  border: 0;
+  gap: 5px;
+  margin: 6px 0 16px;
+  padding: 0;
+}
+.cast legend {
+  margin-bottom: 8px;
+  font-size: 13px;
+}
+#ui-root .cast button {
+  min-width: 0;
+  min-height: 42px;
+  padding: 3px;
+}
+.cast img {
+  width: 30px;
+  image-rendering: pixelated;
+}
+#ui-root .cast button[aria-pressed="true"] {
+  outline: 2px solid #eee;
+  background: #555;
+}
+@media (max-width: 960px) {
+  body:has(.inspecting) #phaser-container {
+    bottom: 48dvh;
+  }
+  #ui-root .panel.inspecting {
+    width: 100%;
+    height: 48dvh;
+    max-height: calc(100dvh - var(--panel-top));
+    top: auto;
+    border-top: 1px solid #444;
+  }
+  body:has(.inspecting) aside {
+    display: none;
+  }
+}
+
+.typing span {
+  align-items: center;
+}
+.typing span small {
+  display: inline;
+  margin: 0 5px 0 0;
+  color: #313139;
+  font: 500 12px/16px system-ui;
+}
+.typing i:nth-of-type(1) {
+  animation-delay: 0s;
+}
+.typing i:nth-of-type(2) {
+  animation-delay: 0.14s;
+}
+.typing i:nth-of-type(3) {
+  animation-delay: 0.28s;
+}

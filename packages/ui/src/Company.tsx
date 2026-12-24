@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from "react";
-import { getColyseusRoom } from "./game/Game";
+import { faces, getColyseusRoom } from "./game/Game";
 export const company =
   new URLSearchParams(location.search).get("company") || "meadow";
 type Office = { id: string; name: string };
@@ -86,16 +86,34 @@ export function CompanyMenu() {
   );
 }
 
-export function Hire({ error }: { error: string }) {
-  const [name, rename] = useState(""),
-    [role, describe] = useState("");
+export type MemberProfile = {
+  id: string;
+  name: string;
+  role: string;
+  avatar: number;
+};
+export function Hire({
+  error,
+  member,
+}: {
+  error: string;
+  member?: MemberProfile;
+}) {
+  const [name, rename] = useState(member?.name ?? ""),
+    [role, describe] = useState(member?.role ?? ""),
+    [avatar, pick] = useState(member?.avatar ?? 7);
   return (
     <details className="hire">
-      <summary>+ Add teammate</summary>
+      <summary>{member ? "Edit teammate" : "+ Add teammate"}</summary>
       <form
         onSubmit={(e) => {
           e.preventDefault();
-          getColyseusRoom()?.send("hire", { name, role });
+          getColyseusRoom()?.send(member ? "edit-member" : "hire", {
+            id: member?.id,
+            name,
+            role,
+            avatar,
+          });
         }}
       >
         <input
@@ -115,15 +133,30 @@ export function Hire({ error }: { error: string }) {
           value={role}
           onChange={(e) => describe(e.target.value)}
         />
+        <fieldset className="cast">
+          <legend>Character</legend>
+          {faces.map((src, i) => (
+            <button
+              type="button"
+              key={i}
+              aria-label={"Character " + (i + 1)}
+              aria-pressed={i === avatar}
+              onClick={() => pick(i)}
+            >
+              <img src={src} alt="" />
+            </button>
+          ))}
+        </fieldset>
         {error && <p role="alert">{error}</p>}
         <div>
-          <button disabled={!role.trim() || !name.trim()}>Add teammate</button>
+          <button disabled={!role.trim() || !name.trim()}>
+            {member ? "Save changes" : "Add teammate"}
+          </button>
         </div>
       </form>
     </details>
   );
 }
-
 type Report = {
   at: number;
   commit: string;
@@ -201,11 +234,45 @@ export function Reviews({
           {fix.id && (
             <>
               <p>
-                {fix.failed.includes("UppercaseWWW") &&
-                  "Strip uppercase WWW from profile labels. "}
-                {fix.failed.includes("NestedQueryURL") &&
-                  "Keep nested URLs in bare-domain query strings."}
+                Meadow uses this code when someone saves a website on their
+                profile and when the profile header shows the link.
               </p>
+              <strong>Before and after · examples from the patch</strong>
+              {fix.failed.includes("UppercaseWWW") && (
+                <div role="group" className="example">
+                  <b>Profile header</b>
+                  <p>
+                    Hide the leading www. regardless of capitalization. The link
+                    still opens the same page.
+                  </p>
+                  <code>https://WWW.Example.com/a</code>
+                  <div>
+                    Before <s>WWW.Example.com</s>
+                  </div>
+                  <div>
+                    After <b>Example.com</b>
+                  </div>
+                </div>
+              )}
+              {fix.failed.includes("NestedQueryURL") && (
+                <div role="group" className="example">
+                  <b>Saving a website</b>
+                  <p>
+                    If you paste a link without https://, Meadow normally adds
+                    it. A second URL inside the link used to prevent that. This
+                    patch checks only the start of what you pasted and leaves
+                    the rest unchanged.
+                  </p>
+                  <code>example.com/?next=https://other.example</code>
+                  <div>
+                    Before <b>Rejected as invalid</b>
+                  </div>
+                  <div>
+                    After <b>Saved with the destination intact</b>
+                  </div>
+                  <code>https://example.com/?next=https://other.example</code>
+                </div>
+              )}
               <small>
                 Swift checks · {fix.count - fix.failed.length}/{fix.count}{" "}
                 before → {fix.count}/{fix.count} after · {fix.base.slice(0, 7)}
@@ -225,29 +292,29 @@ export function Reviews({
                 >
                   Download patch
                 </a>
-                {fix.status === "Awaiting approval" && (
-                  <>
-                    <p>
-                      Record your decision on this patch only. No merge or
-                      deployment.
-                    </p>
-                    {["Approved", "Rejected"].map((decision, i) => (
-                      <button
-                        key={decision}
-                        disabled={!live || w.phase !== "ready"}
-                        onClick={() =>
-                          getColyseusRoom()?.send("worker", {
-                            decision,
-                            id: fix.id,
-                          })
-                        }
-                      >
-                        {i ? "Reject" : "Approve"}
-                      </button>
-                    ))}
-                  </>
-                )}
               </details>
+              {fix.status === "Awaiting approval" && (
+                <>
+                  <p>
+                    Record your decision on this patch only. No merge or
+                    deployment.
+                  </p>
+                  {["Approved", "Rejected"].map((decision, i) => (
+                    <button
+                      key={decision}
+                      disabled={!live || w.phase !== "ready"}
+                      onClick={() =>
+                        getColyseusRoom()?.send("worker", {
+                          decision,
+                          id: fix.id,
+                        })
+                      }
+                    >
+                      {i ? "Reject" : "Approve"}
+                    </button>
+                  ))}
+                </>
+              )}
             </>
           )}
         </div>

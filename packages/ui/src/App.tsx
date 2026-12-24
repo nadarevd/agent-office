@@ -1,8 +1,23 @@
 import { CompanyMenu, Hire, Reviews, Worker, company } from "./Company";
 import React, { useState, useEffect } from "react";
-import { getColyseusRoom } from "./game/Game";
+import { getColyseusRoom, positionHint } from "./game/Game";
 import { eventBus } from "./events";
 import "./office.css";
+import "./workspace.css";
+import { OfficeChat, useOfficeChat, Portrait, portraits } from "./OfficeChat";
+import {
+  UsersRound,
+  ListChecks,
+  NotebookText,
+  MessageCircle,
+  Minus,
+  Plus,
+  Scan,
+  X,
+  ChevronRight,
+  MapPin,
+  ArrowUpRight,
+} from "lucide-react";
 
 type Task = {
   id: number;
@@ -11,19 +26,25 @@ type Task = {
   status: string;
   result?: string;
 };
+type Activity = { id: string; kind: string; text: string; at: number };
 type Person = {
+  avatar: number;
   id: string;
   name: string;
   action: string;
   currentTask: string;
   thought: string;
 };
-const tabs = ["Team", "Tasks", "Chat", "Notes"];
+const tabs = ["Chat", "Team", "Tasks", "Notes"];
+const icons = [MessageCircle, UsersRound, ListChecks, NotebookText];
 function signal(name: string, detail: unknown) {
   eventBus.dispatchEvent(new CustomEvent(name, { detail }));
 }
 
 export function App() {
+  const [detail, inspect] = useState("");
+  const [activity, log] = useState<Activity[]>([]);
+  const [saved, mark] = useState(0);
   const [roles, setRoles] = useState<Record<string, string>>({});
   const [staffError, setStaffError] = useState("");
   const [worker, setWorker] = useState<Worker>();
@@ -41,7 +62,7 @@ export function App() {
   const [kind, setKind] = useState("Project");
   const [noteStatus, setNoteStatus] = useState("");
   const [provider, setProvider] = useState("");
-  const [tab, open] = useState("");
+  const [tab, open] = useState(() => (innerWidth >= 1100 ? "Chat" : ""));
   const [people, setPeople] = useState<Person[]>([]);
   const [tasks, setTasks] = useState<Task[]>([]);
   const [messages, setMessages] = useState<{ sender: string; text: string }[]>(
@@ -54,8 +75,13 @@ export function App() {
   const [model, setModel] = useState("");
   const [target, setTarget] = useState("");
   const [warning, warn] = useState("");
+  const [composing, setComposing] = useState(false);
+  const [search, setSearch] = useState("");
   const [draft, write] = useState("");
-  const [chat, say] = useState("");
+  const runtime = useOfficeChat(messages, status === "Live");
+  useEffect(() => {
+    document.body.classList.toggle("panel-open", !!tab);
+  }, [tab]);
   useEffect(() => {
     const refresh = () => {
       const room = getColyseusRoom();
@@ -67,6 +93,9 @@ export function App() {
     const ready = () => {
       const r = getColyseusRoom();
       if (!r) return;
+      document
+        .querySelectorAll<HTMLImageElement>(".speech img[data-person]")
+        .forEach((img) => portraits.set(img.dataset.person!, img.src));
       setStatus("Live");
       refresh();
       r.onMessage("roster", (d) => {
@@ -74,6 +103,14 @@ export function App() {
         setStaffError("");
       });
       r.onMessage("staff-error", setStaffError);
+      r.onMessage("staff-saved", () => {
+        mark((n) => n + 1);
+        refresh();
+      });
+      r.onMessage("activity-history", log);
+      r.onMessage("activity", (item: Activity) =>
+        log((old) => [...old.slice(-159), item]),
+      );
       r.onMessage("worker", (d) => {
         setWorker(d);
         setWorkerError("");
@@ -90,6 +127,7 @@ export function App() {
       r.onMessage("refused", (d) => {
         warn(d.reason);
         write(d.title);
+        setComposing(true);
       });
       r.onMessage("task-update", () => r.send("sync"));
       r.onMessage("runtime", (d) => {
@@ -112,6 +150,7 @@ export function App() {
     const focus = (e: Event) => {
       const a = (e as CustomEvent).detail;
       if (a) {
+        inspect("");
         setTarget(a.id);
         open("Team");
       }
@@ -139,11 +178,110 @@ export function App() {
     };
   }, []);
   const live = status === "Live";
+  const member = people.find((a) => a.id === detail);
+  useEffect(() => {
+    if (tab !== "Team") {
+      inspect("");
+      return;
+    }
+    const dismiss = (e: PointerEvent) => {
+      const el = e.target as Element;
+      if (!el.closest(".panel,.person-label,nav,header,aside")) open("");
+    };
+    const again = (e: Event) => {
+      const id = (e as CustomEvent).detail.id;
+      if (id === target) open("");
+    };
+    document.addEventListener("pointerdown", dismiss);
+    eventBus.addEventListener("agent-focus", again);
+    return () => {
+      document.removeEventListener("pointerdown", dismiss);
+      eventBus.removeEventListener("agent-focus", again);
+    };
+  }, [tab, target]);
+  useEffect(() => {
+    if (!detail) return;
+    signal("locate", detail);
+    return () => signal("zoom", 0);
+  }, [detail]);
+  useEffect(() => {
+    if (tab === "Team" && target && !detail)
+      document
+        .querySelector(".member.selected")
+        ?.scrollIntoView({ block: "nearest" });
+  }, [tab, target, detail]);
   return (
     <>
+      <button
+        id="briefing"
+        aria-label="Current work"
+        onPointerMove={(e) =>
+          positionHint(
+            e.currentTarget.firstElementChild as HTMLElement,
+            e.clientX,
+            e.clientY,
+          )
+        }
+        onFocus={(e) => {
+          const r = e.currentTarget.getBoundingClientRect();
+          positionHint(
+            e.currentTarget.firstElementChild as HTMLElement,
+            r.x + r.width / 2,
+            r.bottom,
+          );
+        }}
+        onKeyDown={(e) => {
+          if (e.key === "Escape") e.currentTarget.blur();
+        }}
+      >
+        <span role="tooltip">
+          <strong>Current work</strong>
+          {!live ? (
+            "Reconnecting…"
+          ) : (
+            <>
+              {worker && (
+                <span>
+                  Meadow · {worker.paused ? "Paused" : worker.phase}
+                  {worker.candidate ? " · " + worker.candidate.status : ""}
+                </span>
+              )}
+              {tasks.length ? (
+                [...tasks]
+                  .sort(
+                    (a, b) =>
+                      Number(
+                        b.status === "in_progress" || b.status === "running",
+                      ) -
+                        Number(
+                          a.status === "in_progress" || a.status === "running",
+                        ) || b.id - a.id,
+                  )
+                  .slice(0, 3)
+                  .map((t) => (
+                    <span key={t.id}>
+                      {t.assigned_to} · {t.status} — {t.title.slice(0, 95)}
+                    </span>
+                  ))
+              ) : (
+                <span>No assigned tasks</span>
+              )}
+              {worker?.reports[0] && (
+                <span>
+                  Last review · {worker.reports[0].files} files ·{" "}
+                  {worker.reports[0].diagnostics} diagnostics
+                </span>
+              )}
+            </>
+          )}
+        </span>
+      </button>
       <header>
         <img src="/office.png" alt="" width="28" height="28" />
+        <strong>Sheepjet Office</strong>
+        <ChevronRight className="crumb" />
         <CompanyMenu />
+        <span className="grow" />
         <button
           disabled={status !== "Reconnect"}
           onClick={() => location.reload()}
@@ -160,32 +298,55 @@ export function App() {
             aria-label={["Zoom in", "Recenter", "Zoom out"][i]}
             onClick={() => signal("zoom", n)}
           >
-            {["+", "◎", "−"][i]}
+            {[<Plus />, <Scan />, <Minus />][i]}
           </button>
         ))}
       </aside>
-      <nav>
-        {tabs.map((t) => (
-          <button
-            key={t}
-            aria-pressed={t === tab}
-            onClick={() => open(t === tab ? "" : t)}
-          >
-            {t}
-          </button>
-        ))}
+      <nav aria-label="Office panels">
+        {tabs.map((t, i) => {
+          const Icon = icons[i];
+          return (
+            <button
+              key={t}
+              aria-pressed={t === tab}
+              onClick={() => {
+                if (t === "Team") setTarget("");
+                open(t === tab ? "" : t);
+              }}
+            >
+              <Icon />
+              <span>{t}</span>
+              {t === "Tasks" &&
+                worker?.candidate?.status === "Awaiting approval" && (
+                  <i aria-hidden="true" title="Awaiting approval" />
+                )}
+            </button>
+          );
+        })}
       </nav>
       {tab && (
-        <section aria-label={tab}>
+        <section
+          key={tab}
+          className={
+            "panel " + tab.toLowerCase() + (detail ? " inspecting" : "")
+          }
+          aria-label={tab}
+        >
           <div className="heading">
-            <strong>{tab}</strong>
+            {member ? (
+              <button className="link back" onClick={() => inspect("")}>
+                ← Team
+              </button>
+            ) : (
+              <strong>{tab}</strong>
+            )}
             <button aria-label="Close" onClick={() => open("")}>
-              ×
+              <X />
             </button>
           </div>
           {tab === "Notes" && (
             <>
-              <small>
+              <small className="privacy">
                 Active notes go to the team’s{" "}
                 {provider === "ollama" ? "local" : "cloud"} model with every
                 request. Archive a note to remove it from future prompts.
@@ -221,116 +382,195 @@ export function App() {
                 </div>
                 {noteStatus && <p role="alert">{noteStatus}</p>}
               </form>
-              {notes.map((n) => (
-                <article key={n.id}>
-                  <small>
-                    {n.kind} · {n.created_at.slice(0, 10)}
-                    {n.active ? "" : " · Archived"}
-                  </small>
-                  <p>{n.content}</p>
-                  {!!n.active && (
-                    <button
-                      className="link"
-                      disabled={!live}
-                      onClick={() =>
-                        getColyseusRoom()?.send("note", {
-                          action: "archive",
-                          id: n.id,
-                        })
-                      }
-                    >
-                      Archive
-                    </button>
-                  )}
-                </article>
-              ))}
+              {notes.length > 2 && (
+                <input
+                  type="search"
+                  aria-label="Search notes"
+                  placeholder="Search notes…"
+                  value={search}
+                  onChange={(e) => setSearch(e.target.value)}
+                />
+              )}
+              {notes
+                .filter((n) =>
+                  (n.kind + " " + n.content)
+                    .toLowerCase()
+                    .includes(search.toLowerCase()),
+                )
+                .map((n) => (
+                  <article key={n.id}>
+                    <small>
+                      {n.kind} · {n.created_at.slice(0, 10)}
+                      {n.active ? "" : " · Archived"}
+                    </small>
+                    <p>{n.content}</p>
+                    {!!n.active && (
+                      <button
+                        className="link"
+                        disabled={!live}
+                        onClick={() =>
+                          getColyseusRoom()?.send("note", {
+                            action: "archive",
+                            id: n.id,
+                          })
+                        }
+                      >
+                        Archive
+                      </button>
+                    )}
+                  </article>
+                ))}
             </>
           )}
-          {tab === "Team" && people.length < 7 && (
+          {tab === "Team" && member && (
+            <div className="profile">
+              <div className="profile-title">
+                <Portrait name={member.name} />
+                <div>
+                  <strong>{member.name}</strong>
+                  <small>
+                    {roles[member.id]} · {member.action}
+                  </small>
+                </div>
+              </div>
+              {member.currentTask && <p>{member.currentTask}</p>}
+              <Hire
+                key={member.id + saved}
+                error={staffError}
+                member={{ ...member, role: roles[member.id] || "" }}
+              />
+              <strong>Activity</strong>
+              <small>Public events from this session</small>
+              {activity
+                .filter((a) => a.id === detail)
+                .reverse()
+                .map((a, i) => (
+                  <article key={a.at + "-" + i}>
+                    <small>
+                      {new Date(a.at).toLocaleTimeString([], {
+                        hour: "2-digit",
+                        minute: "2-digit",
+                      })}{" "}
+                      · {a.kind}
+                    </small>
+                    <p>{a.text}</p>
+                  </article>
+                ))}
+              {!activity.some((a) => a.id === detail) && (
+                <p>No activity yet.</p>
+              )}
+            </div>
+          )}
+          {tab === "Team" && !member && people.length < 7 && (
             <Hire key={people.length} error={staffError} />
           )}
           {tab === "Team" &&
+            !member &&
             people.map((a) => (
-              <article key={a.id}>
+              <article
+                className={"member" + (a.id === target ? " selected" : "")}
+                onClick={(e) => {
+                  if (!(e.target as Element).closest("button")) {
+                    setTarget(a.id);
+                    inspect(a.id);
+                  }
+                }}
+                key={a.id}
+              >
+                <Portrait name={a.name} />
                 <button
                   className="link"
                   onClick={() => {
-                    signal("locate", a.id);
-                    open("");
+                    setTarget(a.id);
+                    inspect(a.id);
                   }}
                 >
-                  {a.name} ↗
+                  {a.name} <MapPin size={13} />
                 </button>
                 <small>
                   {roles[a.id]} · {a.action}
                 </small>
-                <p>{a.currentTask || a.thought}</p>
+                {(a.currentTask || a.thought) && (
+                  <p>{a.currentTask || a.thought}</p>
+                )}
                 <button
                   onClick={() => {
                     setTarget(a.id);
+                    setComposing(true);
                     open("Tasks");
                   }}
                 >
-                  Request proposal
+                  Request proposal <ArrowUpRight />
                 </button>
               </article>
             ))}
           {tab === "Tasks" && (
             <>
-              <form
-                onSubmit={(e) => {
-                  e.preventDefault();
-                  if (draft.trim() && getColyseusRoom()) {
-                    getColyseusRoom()!.send("assign-task", {
-                      title: draft.trim(),
-                      agentId: target,
-                    });
-                    write("");
-                    warn("");
-                  }
-                }}
+              <button
+                className="new-task"
+                aria-expanded={composing}
+                onClick={() => setComposing(!composing)}
               >
-                {!draft && company === "meadow" && (
-                  <button
-                    type="button"
-                    className="link"
-                    onClick={() => {
-                      setTarget("alice");
-                      write(
-                        "Meadow investigation\nObserved: \nExpected: \nEvidence: \n\nSeparate facts from hypotheses. Propose a read-only diagnostic and a regression test. Flag missing evidence.",
-                      );
-                    }}
-                  >
-                    + Meadow investigation
-                  </button>
-                )}
-                {warning && <p role="alert">{warning}</p>}
-                <textarea
-                  aria-label="Task"
-                  rows={draft.startsWith("Meadow investigation") ? 7 : 3}
-                  placeholder="Request a proposal from the team"
-                  maxLength={1500}
-                  value={draft}
-                  onChange={(e) => write(e.target.value)}
-                />
-                <div>
-                  <select
-                    aria-label="Assign to"
-                    value={target}
-                    onChange={(e) => setTarget(e.target.value)}
-                  >
-                    <option value="">Auto-assign</option>
-                    {people.map((p) => (
-                      <option key={p.id} value={p.id}>
-                        {p.name}
-                      </option>
-                    ))}
-                  </select>
-                  <button disabled={!live || !taskModel || !draft.trim()}>
-                    Assign
-                  </button>
-                </div>
-              </form>
+                {composing ? <X /> : <Plus />}
+                {composing ? "Close task editor" : "New task"}
+              </button>
+              {composing && (
+                <form
+                  onSubmit={(e) => {
+                    e.preventDefault();
+                    if (draft.trim() && getColyseusRoom()) {
+                      getColyseusRoom()!.send("assign-task", {
+                        title: draft.trim(),
+                        agentId: target,
+                      });
+                      write("");
+                      setComposing(false);
+                      warn("");
+                    }
+                  }}
+                >
+                  {!draft && company === "meadow" && (
+                    <button
+                      type="button"
+                      className="link"
+                      onClick={() => {
+                        setTarget("alice");
+                        write(
+                          "Meadow investigation\nObserved: \nExpected: \nEvidence: \n\nSeparate facts from hypotheses. Propose a read-only diagnostic and a regression test. Flag missing evidence.",
+                        );
+                      }}
+                    >
+                      + Meadow investigation
+                    </button>
+                  )}
+                  {warning && <p role="alert">{warning}</p>}
+                  <textarea
+                    aria-label="Task"
+                    rows={draft.startsWith("Meadow investigation") ? 7 : 3}
+                    placeholder="Request a proposal from the team"
+                    maxLength={1500}
+                    value={draft}
+                    onChange={(e) => write(e.target.value)}
+                  />
+                  <div>
+                    <select
+                      aria-label="Assign to"
+                      value={target}
+                      onChange={(e) => setTarget(e.target.value)}
+                    >
+                      <option value="">Auto-assign</option>
+                      {people.map((p) => (
+                        <option key={p.id} value={p.id}>
+                          {p.name}
+                        </option>
+                      ))}
+                    </select>
+                    <button disabled={!live || !taskModel || !draft.trim()}>
+                      Assign
+                    </button>
+                  </div>
+                </form>
+              )}
               {worker && (
                 <Reviews worker={worker} live={live} error={workerError} />
               )}
@@ -348,72 +588,23 @@ export function App() {
             </>
           )}
           {tab === "Chat" && (
-            <>
-              <form
-                onSubmit={(e) => {
-                  e.preventDefault();
-                  if (chat.trim()) {
-                    getColyseusRoom()?.send("chat", { text: chat });
-                    say("");
-                  }
-                }}
-              >
-                <input
-                  aria-label="Message"
-                  placeholder="Message the team or @Alice"
-                  value={chat}
-                  maxLength={1500}
-                  onChange={(e) => say(e.target.value)}
-                />
-                <div>
-                  <button
-                    disabled={!live || !roundModel}
-                    type="button"
-                    onClick={() => getColyseusRoom()?.send("step")}
-                  >
-                    Run a round
-                  </button>
-                  <button disabled={!live || !chat.trim()}>Send</button>
-                </div>
-              </form>
-              <button
-                type="button"
-                className="link"
-                disabled={!live}
-                onClick={() => {
-                  getColyseusRoom()?.send("chat", {
-                    text: "Meet me in the meeting room",
-                  });
-                  open("");
-                  signal("gather", "alice");
-                }}
-              >
-                Gather in meeting room ↗
-              </button>
-              {preview?.text ? (
-                <article>
-                  <strong>{preview.sender}</strong>
-                  <p>{preview.text}</p>
-                </article>
-              ) : (
-                people
-                  .filter((p) => p.action === "thinking")
-                  .map((p) => (
-                    <small role="status" key={p.id}>
-                      {p.name} is writing…
-                    </small>
-                  ))
-              )}
-              {messages
-                .slice()
-                .reverse()
-                .map((m, i) => (
-                  <article key={i}>
-                    <strong>{m.sender}</strong>
-                    <p>{m.text}</p>
-                  </article>
-                ))}
-            </>
+            <OfficeChat
+              runtime={runtime}
+              live={live}
+              preview={preview}
+              writing={people
+                .filter((p) => p.action === "thinking")
+                .map((p) => p.name)}
+              names={people.map((p) => p.name)}
+              round={!!roundModel}
+              gather={() => {
+                getColyseusRoom()?.send("chat", {
+                  text: "Meet me in the meeting room",
+                });
+                open("");
+                signal("gather", "alice");
+              }}
+            />
           )}
         </section>
       )}

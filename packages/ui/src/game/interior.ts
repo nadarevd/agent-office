@@ -46,276 +46,387 @@ export const rooms = [
     accent: "#bc625e",
   },
 ];
-export function interior(c: CanvasRenderingContext2D) {
-  const ink = "#322d4b",
-    dark = "#4c496b",
-    cream = "#fff0ce",
-    white = "#fff9e9",
-    wood = "#dc8957",
-    mint = "#71e3cc";
-  function r(x: number, y: number, w: number, h: number, color: string) {
+
+export const sheets = [
+  "wind",
+  "house",
+  "lab",
+  "center",
+  "people",
+  "boxes",
+  "dolls",
+];
+type Sheet = (name: string) => HTMLImageElement;
+
+// The matte varies between NPC groups and doll rows.
+export function cut(
+  c: CanvasRenderingContext2D,
+  image: HTMLImageElement,
+  x: number,
+  y: number,
+  w: number,
+  h: number,
+) {
+  const tmp = document.createElement("canvas");
+  tmp.width = w;
+  tmp.height = h;
+  const ctx = tmp.getContext("2d")!;
+  ctx.drawImage(image, x, y, w, h, 0, 0, w, h);
+  const pixels = ctx.getImageData(0, 0, w, h),
+    data = pixels.data;
+  for (let i = 0; i < data.length; i += 4)
+    if (
+      data[i] === data[0] &&
+      data[i + 1] === data[1] &&
+      data[i + 2] === data[2]
+    )
+      data[i + 3] = 0;
+  ctx.putImageData(pixels, 0, 0);
+  c.drawImage(tmp, 0, 0);
+}
+
+export function interior(c: CanvasRenderingContext2D, get: Sheet) {
+  c.imageSmoothingEnabled = false;
+  function stamp(
+    key: string,
+    sx: number,
+    sy: number,
+    w: number,
+    h: number,
+    x: number,
+    y: number,
+    width = w,
+    height = h,
+  ) {
+    for (let i = 0; i < width; i += w)
+      for (let j = 0; j < height; j += h) {
+        const a = Math.min(w, width - i),
+          b = Math.min(h, height - j);
+        c.drawImage(get(key), sx, sy, a, b, x + i, y + j, a, b);
+      }
+  }
+  const wood = (x: number, y: number, w: number, h: number) =>
+    stamp("house", 96, 82, 12, 16, x, y, w, h);
+  const tile = (x: number, y: number, w: number, h: number) =>
+    stamp("wind", 120, 66, 16, 16, x, y, w, h);
+  const line = (
+    x: number,
+    y: number,
+    w: number,
+    h: number,
+    color = "#353448",
+  ) => {
     c.fillStyle = color;
     c.fillRect(x, y, w, h);
-  }
-  function box(x: number, y: number, w: number, h: number, color: string) {
-    r(x, y, w, h, ink);
-    r(x + 2, y + 2, w - 4, h - 4, color);
-    r(x + 2, y + 2, w - 4, 2, "#ffffff55");
-    r(x + 2, y + h - 5, w - 4, 3, "#34234733");
-  }
-  function rug(x: number, y: number, w: number, h: number, color: string) {
-    r(x, y, w, h, color);
-    r(x + 4, y + 4, w - 8, h - 8, "#fff1cfaa");
-    r(x + 5, y + 5, w - 10, h - 10, color);
-    for (let i = 9; i < w - 7; i += 7) {
-      r(x + i, y + 1, 3, 1, cream);
-      r(x + i, y + h - 2, 3, 1, cream);
-    }
-  }
+  };
+
+  // Each opaque scanline excludes the source room's wall, shadow and floor.
   function plant(x: number, y: number) {
-    r(x - 11, y - 2, 23, 4, "#37295441");
-    box(x - 7, y - 14, 15, 14, cream);
-    box(x - 9, y - 15, 19, 6, wood);
-    for (const [dx, dy] of [
-      [-9, -23],
-      [8, -26],
-      [0, -32],
-      [-5, -18],
-      [5, -19],
-    ]) {
-      r(x + dx - 4, y + dy, 9, 10, "#275766");
-      r(x + dx - 6, y + dy + 2, 13, 5, "#275766");
-      r(x + dx - 4, y + dy + 1, 8, 6, "#39947b");
-      r(x + dx - 3, y + dy + 1, 5, 3, "#98dc83");
-    }
-  }
-  function desk(x: number, y: number, w: number) {
-    r(x + 2, y - 6, w, 9, "#38254a44");
-    box(x + 2, y - 16, 7, 16, dark);
-    box(x + w - 9, y - 16, 7, 16, dark);
-    box(x, y - 29, w, 24, wood);
-    r(x + 2, y - 26, w - 4, 14, "#ffca87");
-    r(x + 5, y - 22, w - 11, 1, "#efae78");
-  }
-  // A side-on laptop faces its seat. All offsets use the same native pixels as the people.
-  function station(x: number, dir: number, lab = false) {
-    c.save();
-    c.translate(x, 0);
-    c.scale(dir, 1);
-    const trim = lab ? "#75c4d6" : "#cf835e";
-    r(-10, 110, 50, 5, "#34234b32");
-    box(-11, 91, 13, 21, dark);
-    box(-12, 83, 7, 20, trim);
-    box(-9, 99, 18, 6, trim);
-    box(10, 88, 29, 25, dark);
-    box(12, 93, 24, 16, lab ? "#819ab6" : "#b06954");
-    r(16, 96, 16, 2, ink);
-    r(16, 102, 16, 2, ink);
-    box(6, 80, 35, 13, lab ? "#bed3e2" : "#ffc581");
-    box(8, 81, 23, 6, "#9a9eb8");
-    r(12, 82, 12, 2, ink);
-    r(13, 82, 7, 1, mint);
-    for (let i = 0; i < 6; i++) {
-      r(24 + i, 78 - i * 3, 7, 4, ink);
-      r(25 + i, 78 - i * 3, 2, 3, mint);
-      r(27 + i, 78 - i * 3, 3, 3, "#737495");
-    }
-    r(29, 62, 7, 2, ink);
-    r(30, 70, 2, 3, white);
-    if (lab) {
-      box(33, 76, 6, 9, dark);
-      r(35, 78, 2, 3, mint);
-    } else cup(34, 83);
-    c.restore();
-  }
-  function chair(x: number, y: number, color: string) {
-    box(x - 10, y - 15, 21, 16, color);
-    box(x - 11, y - 22, 23, 12, color);
-    r(x - 6, y - 5, 13, 2, "#37295455");
-  }
-  function cup(x: number, y: number) {
-    r(x + 5, y - 6, 4, 4, ink);
-    box(x, y - 7, 8, 8, white);
-    r(x + 2, y - 5, 4, 2, "#88494a");
-  }
-  function shelves(x: number, y: number, w: number) {
-    box(x, y, w, 35, wood);
-    for (let j = 0; j < 2; j++) {
-      r(x + 3, y + 4 + 14 * j, w - 6, 12, dark);
-      for (let i = 5; i < w - 7; i += 5) {
-        const h = 7 + ((i + j) % 5);
-        r(
-          x + i,
-          y + 16 + 14 * j - h,
-          4,
-          h,
-          [mint, "#f79072", cream, "#8987ce", "#78a8d3"][(i / 5 + j) % 5],
-        );
-        r(x + i, y + 13 + 14 * j, 3, 1, "#fff6d880");
-      }
-    }
-  }
-  function windowPane(x: number, y: number, w: number) {
-    if (y > 200) {
-      box(x, y, w, 33, "#bdc9d3");
-      // Glazed interior partition looking onto the central aisle.
-      floor(x + 3, y + 3, w - 6, 26, "#d6c6bb");
-      for (let i = 6; i < w - 10; i += 16) r(x + i, y + 13, 8, 2, "#ac927f");
-      r(x + 3, y + 3, w - 6, 26, "#ade0f648");
-      for (let i = 6; i < w - 10; i += 23) {
-        for (let j = 0; j < 8; j++)
-          r(x + i + 7 - j, y + j + 5, 2, 1, "#ffffff9a");
-        if (i + 16 < w - 4) r(x + i + 16, y + 2, 3, 28, ink);
-      }
-      box(x - 2, y + 29, w + 4, 6, cream);
-      return;
-    }
-    box(x, y, w, 33, "#7fa6e0");
-    r(x + 3, y + 12, w - 6, 14, "#efb3ac");
-    r(x + 3, y + 19, w - 6, 8, "#ffd395");
-    for (let i = 3; i < w - 9; i += 7) {
-      const h = ((i * 3) % 14) + 4;
-      r(x + i, y + 29 - h, 7, h, "#766caa");
-      r(x + i + 2, y + 30 - h, 2, 2, cream);
-    }
-    for (let i = 22; i < w - 5; i += 23) r(x + i, y + 2, 3, 28, ink);
-    box(x - 2, y + 29, w + 4, 6, cream);
-  }
-  function floor(x: number, y: number, w: number, h: number, color: string) {
-    r(x, y, w, h, color);
-    for (let j = 0; j < h; j += 16) {
-      r(x, y + j, w, 1, "#35254423");
-      r(x, y + j + 1, w, 1, "#fffae536");
-      for (let i = j % 32 ? 16 : 0; i < w; i += 32) {
-        r(x + i, y + j, 1, 16, "#35254422");
-        r(x + i + 4, y + j + 6, 8, 1, "#fff4cb38");
-      }
-    }
-  }
-  floor(0, 0, 640, 416, "#d6c6bb");
-  for (const a of rooms) {
-    const x = a.x * 16,
-      y = a.y * 16,
-      w = a.w * 16;
-    floor(x, y, w, a.h * 16, a.floor);
-    box(x, y, w, 48, "#e6d9c9");
-    r(x + 2, y + 37, w - 4, 8, a.accent);
-    r(x + 2, y + 4, w - 4, 4, "#826b9344");
-    r(x, y + 48, w, 5, "#36295130");
-    for (const edge of [x, x + w - 6]) {
-      box(edge, y, 6, a.h * 16, dark);
-      r(edge + 2, y + 4, 2, a.h * 16 - 8, "#bcb4ce");
-    }
-    for (const edge of [x + 8, x + w - 22]) box(edge, y + 12, 14, 8, "#ffcc79");
-  }
-  for (let x = 8; x < 640; x += 16) {
-    r(x, 182, 8, 2, "#ac927f");
-    r(x, 186, 8, 1, cream);
-  }
-  // Meeting room
-  rug(34, 61, 145, 86, "#8c79bf");
-  box(51, 7, 106, 34, white);
-  for (let i = 0; i < 5; i++) {
-    r(59 + i * 9, 33 - i * 4, 6, 4 + i * 4, "#6babb7");
-    r(
-      114 + (i % 3) * 12,
-      14 + Math.floor(i / 3) * 11,
-      9,
-      8,
-      [wood, "#76cac0", "#ffd56f"][i % 3],
+    const inset = [
+      7, 5, 4, 3, 3, 2, 2, 1, 1, 1, 1, 1, 1, 3, 3, 4, 5, 5, 4, 3, 2, 1, 1, 1, 1,
+      1, 1, 1, 1, 2, 2, 3,
+    ];
+    inset.forEach((a, i) =>
+      stamp("wind", 23 + a, 31 + i, 16 - 2 * a, 1, x + a, y + i),
     );
   }
-  for (const x of [72, 104, 136]) chair(x, 83, "#6659a1");
-  desk(49, 112, 110);
-  cup(64, 98);
-  cup(137, 96);
-  r(98, 88, 14, 10, white);
-  r(101, 91, 7, 1, dark);
-  plant(23, 67);
-  plant(186, 67);
-  // Studio
-  windowPane(250, 7, 138);
-  plant(228, 79);
-  plant(411, 79);
-  station(280, -1);
-  station(360, 1);
-  box(302, 77, 36, 29, wood);
-  box(305, 81, 30, 11, cream);
-  box(305, 93, 30, 10, cream);
-  plant(320, 80);
-  // Research
-  shelves(460, 7, 51);
-  windowPane(519, 7, 49);
-  shelves(576, 7, 40);
-  station(504, -1, true);
-  station(600, -1, true);
-  box(521, 61, 24, 48, dark);
-  for (let i = 0; i < 5; i++) {
-    box(523, 64 + i * 8, 20, 9, ink);
-    r(526, 67 + i * 8, 3, 2, i === 2 ? wood : mint);
-    r(533, 67 + i * 8, 6, 1, cream);
+  const ink = "#37364b",
+    steel = "#7c849e",
+    paper = "#fffbed",
+    blue = "#65c7e8",
+    coral = "#e37460";
+  function panel(x: number, y: number, w: number, h: number, fill: string) {
+    line(x, y, w, h, ink);
+    line(x + 1, y + 1, w - 2, h - 2, fill);
+    line(x + 2, y + 1, w - 4, 1, "#ffffff88");
   }
-  // Kitchen
-  windowPane(136, 231, 75);
-  box(22, 252, 34, 62, "#c9d4e2");
-  r(24, 274, 30, 2, ink);
-  r(48, 281, 3, 12, dark);
-  box(126, 270, 100, 37, cream);
-  for (let x = 126; x < 216; x += 25) {
-    box(x, 285, 25, 22, "#6ca799");
-    r(x + 8, 289, 9, 2, ink);
+  function board(x: number, y: number, w: number) {
+    panel(x, y, w, 23, paper);
+    for (let i = 0; i < 3; i++) {
+      let left = x + 4 + i * Math.floor((w - 6) / 3);
+      line(left, y + 4, 9, 2, steel);
+      for (let j = 0; j < 3 - i; j++)
+        line(
+          left + (j % 2) * 6,
+          y + 8 + Math.floor(j / 2) * 6,
+          5,
+          5,
+          [coral, blue, "#edbe54"][i],
+        );
+    }
+    line(x - 1, y + 22, w + 2, 2, steel);
   }
-  box(125, 265, 102, 20, "#ffdda5");
-  box(135, 268, 32, 13, "#839eb0");
-  box(147, 260, 6, 13, white);
-  box(175, 248, 25, 31, dark);
-  r(180, 256, 15, 18, ink);
-  r(182, 251, 11, 2, mint);
-  cup(183, 274);
-  cup(205, 276);
-  plant(70, 283);
-  rug(63, 352, 112, 52, "#528c84");
-  desk(76, 388, 86);
-  cup(94, 374);
-  cup(139, 370);
-  for (const x of [91, 144]) chair(x, 405, "#ed9765");
-  // Collaboration
-  windowPane(270, 231, 46);
-  windowPane(396, 231, 95);
-  shelves(515, 231, 94);
-  rug(298, 290, 173, 108, "#be6966");
-  function sofa(x: number, y: number, w: number) {
-    box(x, y, w, 30, "#dd7559");
-    for (let i = 5; i < w - 10; i += 24) box(x + i, y + 7, 25, 20, "#f7a369");
-    box(x + 2, y - 3, w - 4, 16, "#ee895d");
-    for (const dx of [0, w - 10]) box(x + dx, y + 6, 11, 23, wood);
+  function display(
+    x: number,
+    y: number,
+    w: number,
+    h: number,
+    projection = false,
+  ) {
+    panel(x, y, w, h, ink);
+    line(x + 2, y + 2, w - 4, h - 5, projection ? paper : "#243659");
+    line(x + 5, y + 5, w / 2 - 6, 3, projection ? steel : blue);
+    for (let i = 0; i < 3; i++)
+      line(
+        x + 5,
+        y + 11 + i * 4,
+        w / 3 - i * 2,
+        2,
+        projection ? "#afbad2" : "#587da9",
+      );
+    for (let i = 0; i < 4; i++)
+      line(
+        x + w - 23 + i * 5,
+        y + h - 10 - i * 4,
+        4,
+        4 + i * 4,
+        i === 3 ? coral : blue,
+      );
+    line(x + w - 5, y + h - 2, 2, 1, "#9ef6b0");
+    if (projection) line(x - 3, y - 2, w + 6, 3, steel);
   }
-  sofa(362, 277, 106);
-  plant(275, 311);
-  plant(487, 311);
-  desk(344, 378, 85);
-  cup(361, 364);
-  r(389, 353, 17, 12, cream);
-  r(390, 354, 13, 2, dark);
-  chair(329, 391, "#df885d");
-  chair(448, 391, "#df885d");
-  box(515, 286, 93, 89, "#695f92");
-  box(522, 293, 79, 75, "#394668");
-  for (let i = 0; i < 3; i++) {
-    box(526 + i * 24, 298, 22, 65, dark);
-    for (let j = 0; j < 6; j++) {
-      r(530 + i * 24, 305 + j * 9, 14, 6, ink);
-      r(532 + i * 24, 307 + j * 9, 3, 2, (i + j) % 3 ? mint : wood);
+  function chair(x: number, y: number) {
+    panel(x, y + 4, 14, 10, steel);
+    panel(x + 1, y, 12, 9, "#8bbce4");
+    line(x + 2, y + 8, 10, 2, "#5582ae");
+  }
+  function table(x: number, y: number, seats: number) {
+    const w = seats * 26 + 8;
+    for (let i = 0; i < seats; i++) chair(x + 10 + i * 26, y - 10);
+    panel(x, y + 5, w, 32, "#945b46");
+    panel(x, y, w, 31, "#e6aa65");
+    line(x + 3, y + 3, w - 6, 25, "#ffda92");
+    line(x + 4, y + 15, w - 8, 1, "#ecbb7d");
+    for (let i = 0; i < seats; i++) {
+      const a = x + 10 + i * 26;
+      chair(a, y + 33);
+      if (i % 2 === 0) {
+        panel(a, y + 5, 10, 7, paper);
+        line(a + 2, y + 7, 6, 1, steel);
+        line(a + 2, y + 9, 4, 1, blue);
+      } else {
+        panel(a, y + 19, 14, 8, "#50749d");
+        line(a + 1, y + 25, 12, 2, "#b8c8d4");
+      }
     }
   }
-  plant(518, 386);
-  plant(609, 386);
-  for (const x of [104, 344]) {
-    floor(x - 17, 224, 34, 48, x === 104 ? "#abd1bd" : "#e6b68a");
-    box(x - 21, 224, 6, 49, dark);
-    box(x + 15, 224, 6, 49, dark);
-    r(x - 14, 226, 28, 2, cream);
-    r(x - 14, 230, 28, 2, cream);
+  function desk(x: number, y: number, right = false) {
+    c.save();
+    c.translate(x, y);
+    if (!right) c.scale(-1, 1);
+    stamp("wind", 295, 125, 14, 15, -7, 11);
+    stamp("wind", 311, 117, 14, 28, 8, 3);
+    c.restore();
   }
-  box(0, 408, 640, 8, dark);
+
+  function rug(
+    x: number,
+    y: number,
+    w: number,
+    h: number,
+    base: string,
+    trim: string,
+  ) {
+    line(x, y + 2, w, h, "#453546");
+    line(x, y, w, h, base);
+    for (const edge of [2, 5]) {
+      line(x + edge, y + edge, w - edge * 2, 1, trim);
+      line(x + edge, y + h - edge - 1, w - edge * 2, 1, trim);
+      for (const a of [x + edge, x + w - edge - 1])
+        line(a, y + edge, 1, h - edge * 2, trim);
+    }
+    for (let i = 9; i < w - 8; i += 8)
+      for (const j of [9, h - 11]) {
+        line(x + i, y + j, 3, 1, trim);
+        line(x + i + 1, y + j - 1, 1, 3, trim);
+      }
+  }
+  function art(cx: number, kind: number) {
+    const x = Math.round(cx) - 17,
+      y = 155;
+    panel(x, y, 34, 22, "#a87344");
+    const sky = [
+      "#68bada",
+      "#403658",
+      "#f8a960",
+      "#346d98",
+      "#252c50",
+      "#aa789e",
+    ][kind];
+    line(x + 2, y + 2, 30, 18, sky);
+    for (let i = 0; i < 15; i++) {
+      const h = Math.round(4 + 2 * Math.cos(i * 0.65 + kind));
+      line(x + 2 + i * 2, y + 20 - h, 2, h, kind % 2 ? "#22364a" : "#4f855e");
+    }
+    line(x + 5, y + 5, 4, 4, paper);
+    const images = [
+      ["p....p", "pppppp", "pkppkp", "ppsspp", "pskksp", "pppppp"],
+      ["wwwwww", "wwwwww", "wkkwkk", "wkkwkk", "wwwwww", ".wkwk."],
+      ["...r...", "..rrr..", ".rrwrr.", "rrrwrrr", "..www..", "..www.."],
+      [
+        "....w..",
+        "...ww..",
+        "..www..",
+        ".wwww..",
+        "...k...",
+        "rkkkkkr",
+        ".rrrrr.",
+      ],
+      [
+        "..w...w",
+        "..ww.ww",
+        "..wwwww",
+        "..wkwkw",
+        "...www.",
+        "wwwww..",
+        ".w..w..",
+      ],
+      [
+        "...w...",
+        "..www..",
+        ".wwwww.",
+        ".rwwwr.",
+        "rrwwwrr",
+        "..rsr..",
+        "...s...",
+      ],
+    ];
+    const palette: Record<string, string> = {
+      p: "#ff9da0",
+      s: "#d9626b",
+      w: paper,
+      k: "#23243a",
+      r: "#ec5c48",
+    };
+    images[kind].forEach((row, j) =>
+      [...row].forEach((v, i) => {
+        if (palette[v]) line(x + 11 + 2 * i, y + 4 + j * 2, 2, 2, palette[v]);
+      }),
+    );
+  }
+  tile(0, 0, 640, 416);
+  wood(0, 0, 208, 160);
+  stamp("lab", 285, 49, 25, 33, 0, 0, 208, 33);
+  for (const x of [14, 42]) {
+    panel(x, 8, 23, 20, blue);
+    line(x + 2, 10, 19, 3, "#a8dcf1");
+    line(x + 11, 9, 2, 18, paper);
+    line(x + 1, 18, 21, 2, paper);
+    line(x - 1, 27, 25, 2, steel);
+  }
+  display(73, 8, 64, 32, true);
+  board(143, 7, 40);
+  rug(32, 44, 144, 86, "#825370", "#db9c82");
+  table(48, 68, 4);
+  panel(96, 78, 16, 13, "#cccfe0");
+  panel(101, 76, 6, 4, blue);
+  line(99, 86, 7, 2, steel);
+  for (const x of [10, 185]) plant(x, 27);
+  stamp("wind", 140, 18, 64, 46, 208, 0, 224, 46);
+  for (const x of [216, 246]) stamp("wind", 296, 32, 30, 32, x, 14);
+  stamp("wind", 88, 34, 46, 30, 377, 16);
+  board(290, 10, 72);
+  stamp("lab", 130, 120, 48, 48, 432, 0, 208, 160);
+  stamp("lab", 76, 49, 128, 45, 432, 0);
+  stamp("lab", 221, 49, 48, 57, 560, 0);
+  stamp("lab", 173, 49, 31, 45, 608, 0);
+  for (const x of [280, 360, 504, 600]) {
+    desk(x, 74, x === 360);
+    desk(x < 432 ? x + (x === 280 ? -52 : 52) : x - 40, 50, x === 280);
+  }
+  for (const x of [215, 410, 440, 614]) plant(x, 112);
+  for (const x of [0, 208, 432]) {
+    const w = x === 208 ? 224 : 208;
+    line(x, 0, w, 4);
+    line(x, 0, 5, 160);
+    for (const start of [x, x + w / 2 + 28]) {
+      const width = w / 2 - 28;
+      stamp("wind", 140, 18, 64, 33, start, 150, width, 33);
+      line(start, 150, width, 3);
+      line(start, 181, width, 2, steel);
+      art(
+        start + width / 2,
+        (x === 0 ? 0 : x === 208 ? 2 : 4) + (start === x ? 0 : 1),
+      );
+    }
+  }
+  line(635, 0, 5, 160);
+  for (const x of [6, 191, 434, 618]) plant(x, 171);
+  wood(0, 224, 640, 192);
+  rug(485, 282, 148, 77, "#405f82", "#8cbfc4");
+  rug(67, 344, 92, 44, "#8b4c40", "#e6b669");
+  for (const [x, w] of [
+    [0, 80],
+    [128, 192],
+    [368, 272],
+  ]) {
+    stamp("wind", 140, 18, 64, 33, x, 224, w, 33);
+    for (const i of [24, 134, 384, 437, 477])
+      if (i >= x && i + 28 < x + w) stamp("wind", 89, 157, 28, 7, i, 229);
+    line(x, 224, w, 3);
+  }
+  panel(6, 252, 68, 18, "#995e4a");
+  panel(6, 250, 68, 9, "#c2cad8");
+  stamp("house", 41, 42, 29, 19, 7, 250);
+  stamp("house", 104, 32, 16, 30, 61, 240);
+  panel(39, 252, 16, 5, steel);
+  line(45, 246, 2, 9, ink);
+  line(45, 246, 5, 2, ink);
+
+  display(171, 231, 52, 26);
+  // Espresso bar with a grinder, stacked cups and a coffee machine.
+  panel(133, 266, 87, 16, "#995e4a");
+  panel(131, 260, 91, 12, "#f9d990");
+  // Brushed steel espresso machine, hopper, gauge, group head and steam wand.
+  panel(139, 235, 13, 9, "#624434");
+  line(138, 234, 15, 2, ink);
+  panel(135, 242, 32, 26, "#b6c1cb");
+  line(137, 244, 28, 2, paper);
+  panel(137, 252, 28, 14, ink);
+  panel(148, 244, 7, 7, paper);
+  line(151, 246, 1, 3, coral);
+  for (const x of [139, 143, 157, 161]) panel(x, 247, 3, 3, blue);
+  line(148, 252, 8, 4, steel);
+  line(154, 255, 7, 2, "#96654a");
+  line(162, 253, 2, 9, paper);
+  line(160, 261, 3, 2, paper);
+  line(148, 260, 8, 5, paper);
+  line(138, 265, 26, 2, steel);
+  panel(177, 258, 39, 11, "#a46644");
+  for (const [i, color] of [blue, coral, "#9cba5a", "#efb543"].entries()) {
+    panel(179 + i * 9, 253 + (i % 2) * 2, 8, 11, color);
+    line(181 + i * 9, 258, 4, 2, paper);
+  }
+  for (const x of [136, 168, 200]) chair(x - 7, 279);
+  for (const x of [248, 312, 392, 472, 520, 584]) chair(x - 7, 126);
+  // Table tennis court between the bookcase and conference table.
+  panel(400, 355, 64, 32, "#236884");
+  line(402, 358, 60, 24, "#288e9a");
+  for (const y of [357, 370, 382]) line(401, y, 62, 1, paper);
+  line(431, 353, 3, 34, ink);
+  line(432, 353, 1, 33, paper);
+  for (const x of [404, 456]) line(x, 387, 4, 5, ink);
+  for (const x of [20, 176]) {
+    stamp("house", 72, 106, 32, 33, x, 350);
+    for (const dx of [-14, 32]) chair(x + dx, 360);
+  }
+  board(257, 231, 51);
+  stamp("house", 120, 102, 16, 36, 368, 273);
+  stamp("house", 134, 102, 2, 36, 384, 273, 80, 36);
+  stamp("house", 168, 102, 16, 36, 464, 273);
+  for (const x of [392, 424, 456]) stamp("house", 136, 113, 16, 15, x - 8, 286);
+  display(514, 229, 94, 46);
+  table(492, 300, 5);
+  stamp("lab", 76, 49, 96, 45, 244, 351);
+  for (const [i, x] of [258, 289, 319].entries()) {
+    c.save();
+    c.translate(x - 16, 331);
+    cut(c, get("dolls"), i * 32, 128, 32, 32);
+    c.restore();
+  }
+  for (const x of [5, 215, 613, 347, 482]) plant(x, 374);
+  line(238, 224, 6, 192);
+  line(0, 224, 4, 192);
+  line(636, 224, 4, 192);
+  line(0, 411, 640, 5);
 }

@@ -50,6 +50,7 @@ export class MemoryStore {
             CREATE INDEX IF NOT EXISTS idx_memories_agent ON memories(agent_id);
             CREATE INDEX IF NOT EXISTS idx_memories_importance ON memories(importance DESC);
 
+            CREATE TABLE IF NOT EXISTS profiles (id TEXT PRIMARY KEY,name TEXT NOT NULL,role TEXT NOT NULL,avatar INTEGER NOT NULL);
             CREATE TABLE IF NOT EXISTS staff (id TEXT PRIMARY KEY, name TEXT NOT NULL, role TEXT NOT NULL);
             CREATE TABLE IF NOT EXISTS office_notes (
                 id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -174,11 +175,18 @@ export class MemoryStore {
         }));
     }
 
+    async profiles(){
+        return this.db!.all<{id:string,name:string,role:string,avatar:number}[]>('SELECT * FROM profiles')
+    }
+    async saveProfile(id:string,name:string,role:string,avatar:number){
+        await this.db!.run('INSERT OR REPLACE INTO profiles(id,name,role,avatar) VALUES(?,?,?,?)',[id,name,role,avatar])
+    }
     async staff(){
         return this.db!.all<{id:string,name:string,role:string}[]>('SELECT * FROM staff ORDER BY rowid')
     }
 
-    async hire(id:string,name:string,role:string){
+    async hire(id:string,name:string,role:string,avatar?:number){
+        if(avatar!==undefined)await this.saveProfile(id,name,role,avatar);
         await this.db!.run('INSERT INTO staff(id,name,role) VALUES (?,?,?)',[id,name,role]);
     }
 

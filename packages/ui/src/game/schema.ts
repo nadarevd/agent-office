@@ -13,6 +13,7 @@ export class AgentState extends Schema {
     declare reputation: number;
     declare riskLevel: number;
     declare momentum: number;
+    declare avatar: number;
 }
 
 type("string")(AgentState.prototype, "id");
@@ -27,6 +28,7 @@ type("number")(AgentState.prototype, "mood");
 type("number")(AgentState.prototype, "reputation");
 type("number")(AgentState.prototype, "riskLevel");
 type("number")(AgentState.prototype, "momentum");
+type("number")(AgentState.prototype, "avatar");
 
 
 export class OfficeState extends Schema {

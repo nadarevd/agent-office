@@ -10,8 +10,10 @@
         "test": "jest"
     },
     "dependencies": {
+        "@assistant-ui/react": "^0.15.46",
         "@colyseus/schema": "^2.0.37",
         "colyseus.js": "^0.15.28",
+        "lucide-react": "^1.96.0",
         "phaser": "^3.80.1",
         "react": "^18.2.0",
         "react-dom": "^18.2.0"

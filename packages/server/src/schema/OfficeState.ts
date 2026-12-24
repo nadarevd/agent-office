@@ -13,6 +13,7 @@ export class AgentState extends Schema {
     @type('number') reputation: number;
     @type('number') riskLevel: number;
     @type('number') momentum: number;
+    @type('number') avatar = 0;
 
     constructor(id: string, name: string) {
         super();

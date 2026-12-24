@@ -7,9 +7,10 @@ import {adapter,models,provider,knowledge} from '../runtime';
 import { ToolExecutor } from '../tools/ToolExecutor';
 import { MemoryStore, ChatLine } from '../memory/MemoryStore';
 
-import { advance, destination, places, recipients, route, seat } from './interaction';
+import { facing, advance, destination, places, recipients, route, seat } from './interaction';
 
 interface ChatTurn {
+    peer?:string; board?:boolean;
     id: string;
     text: string;
     prior: ChatLine[];
@@ -41,6 +42,13 @@ interface RelationshipEdge {
 export class OfficeRoom extends Room<OfficeState> {
     private static open=new Set<string>();
     private company!:ReturnType<typeof companies.get>;
+    private events:{id:string;at:number;kind:string;text:string}[]=[];
+    private record(id:string,kind:string,text:string){
+        const item={id,at:Date.now(),kind,text:text.slice(0,3000)};
+        this.events.push(item);
+        if(this.events.length>160)this.events.shift();
+        this.broadcast('activity',item);
+    }
     private workerState='';
     private reviewContext='';
     private nextBreak=Date.now()+28000;
@@ -51,36 +59,73 @@ export class OfficeRoom extends Room<OfficeState> {
         const homes=['desks','desks','lounge','research','research','pantry','lounge'] as const;
         return seat(homes[index],index);
     }
-    private takeBreak(now:number){
-        if(this.resting){
-            const {id,until,activity}=this.resting;
-            const agent=this.state.agents.get(id)!;
-            if(this.running.has(id)||this.thinkingLocks.get(id)||agent.currentTask||id===this.workerAgent){
-                if(agent.action===activity)agent.action=id===this.workerAgent?'reviewing':'idle';
-                this.resting=undefined;
-                return;
-            }
-            if(this.paths.has(id))return;
-            if(now<until){agent.action=activity;return}
-            this.paths.set(id,route(agent,this.home(id),Array.from(this.coreAgents.keys()).indexOf(id)));
-            agent.action='walk';
-            this.resting=undefined;
-            return;
-        }
-        if(!this.clients.length||now<this.nextBreak||this.paths.size||this.turns.length||this.steps.size)return;
-        this.nextBreak=now+52000;
-        const ids=Array.from(this.coreAgents.keys());
-        const index=this.breakIndex++%ids.length;
-        const id=ids[index],a=this.state.agents.get(id)!;
-        const home=this.home(id);
-        if(a.action!=='idle'||a.currentTask||a.thought||a.x!==home.x||a.y!==home.y||id===this.workerAgent)return;
-        const coffee=home.y===20?home.x>15:this.breakIndex%2===1;
-        const target=seat(coffee?'pantry':'lounge',index);
-        this.resting={id,until:now+19000,activity:coffee?'coffee':'reading'};
-        this.paths.set(id,route(a,target,index));
+    private breaks=new Map<string,{activity:string;until:number}>();
+    private pair?:{ids:string[];line?:string;until:number};
+    private move(id:string,to:{x:number;y:number}){
+        const a=this.state.agents.get(id)!;
+        this.breaks.delete(id);
+        this.paths.set(id,route(a,to,0));
         a.action='walk';
     }
-    private resting?:{id:string;until:number;activity:string};
+    private free(id:string){
+        const a=this.state.agents.get(id)!;
+        return !this.running.has(id)&&!this.thinkingLocks.get(id)&&!a.currentTask&&id!==this.workerAgent&&!this.turns.some(t=>t.id===id);
+    }
+    private finishPair(){
+        for(const id of this.pair?.ids||[])this.move(id,this.home(id));
+        this.pair=undefined;
+    }
+    private confer(ids:string[],line?:string){
+        if(this.pair||ids.length!==2||ids[0]===ids[1])return false;
+        this.pair={ids,line,until:0};
+        ids.forEach((id,i)=>this.move(id,{x:i?28:25,y:20}));
+        return true;
+    }
+    private takeBreak(now:number){
+        if(this.pair){
+            const p=this.pair;
+            if(!p.ids.some(id=>this.paths.has(id))){
+                if(!p.until){
+                    p.ids.forEach((id,i)=>this.state.agents.get(id)!.direction=i?'left':'right');
+                    if(p.line){
+                        this.speak(p.ids[0],p.line);
+                        if(models.chat)this.turns.push({id:p.ids[1],peer:p.ids[0],text:p.line,prior:this.history.slice(-5)});
+                    }
+                    p.until=now+18000;
+                }
+                if(now>p.until&&p.ids.every(id=>this.free(id)))this.finishPair();
+            }
+        }
+        for(const [id,b] of this.breaks){
+            if(!this.free(id)||now>b.until||(b.activity==='pong'&&(this.breaks.size!==2||Array.from(this.breaks.keys()).some(k=>!this.free(k))))){
+                this.move(id,this.home(id));continue;
+            }
+            if(this.paths.has(id))continue;
+            if(b.activity==='pong'&&Array.from(this.breaks).some(([other,v])=>v.activity==='pong'&&this.paths.has(other)))continue;
+            const a=this.state.agents.get(id)!;
+            a.action=b.activity;
+            if(b.activity!=='pong')a.direction='down';
+        }
+        if(this.breaks.size||this.pair||!this.clients.length||now<this.nextBreak||this.paths.size||this.turns.length||this.steps.size)return;
+        this.nextBreak=now+56000;
+        const available=Array.from(this.coreAgents.keys()).filter(id=>{
+            const a=this.state.agents.get(id)!,h=this.home(id);
+            return this.free(id)&&!a.thought&&a.x===h.x&&a.y===h.y;
+        });
+        if(!available.length)return;
+        const n=this.breakIndex++;
+        const activity=['coffee','pong','snack','water','reading'][n%5];
+        if(activity==='pong'&&available.length<2)return;
+        const ids=activity==='pong'?available.slice(-2):[available[n%available.length]];
+        this.startBreak(ids,activity,now);
+    }
+    private startBreak(ids:string[],activity:string,now:number){
+        ids.forEach((id,i)=>{
+            const to=activity==='pong'?{x:i?29:24,y:23}:activity==='reading'?{x:26,y:20}:{x:activity==='coffee'?9:activity==='water'?3:12,y:18};
+            this.move(id,to);
+            this.breaks.set(id,{activity,until:now+22000});
+        });
+    }
 
     maxClients = 100;
     private office!: Office;
@@ -138,13 +183,17 @@ export class OfficeRoom extends Room<OfficeState> {
         this.office = new Office(config);
 
         // Setup Core Agents with AI capabilities
-        const setupCoreAgent = async (id: string, name: string, role: string) => {
+        const profiles=new Map((await this.memoryStore.profiles()).map(p=>[p.id,p]));
+        const setupCoreAgent = async (id: string, name: string, role: string, avatar?:number) => {
+            const saved=profiles.get(id);
+            if(saved){name=saved.name;role=saved.role}
             this.state.createAgent(id, name);
             const state = this.state.agents.get(id);
             if(state){
                 const homes = ['desks','desks','lounge','research','research','pantry','lounge'] as const;
                 const slot=this.coreAgents.size;
-                Object.assign(state,seat(homes[slot],slot));
+                state.avatar=avatar??saved?.avatar??(id==='alice'?1:id==='bob'?0:slot);
+                Object.assign(state,seat(homes[slot],slot));state.direction=facing(state);
             }
 
             const coreAgent = new Agent({
@@ -188,17 +237,35 @@ export class OfficeRoom extends Room<OfficeState> {
         for(const member of await this.memoryStore.staff())await setupCoreAgent(member.id,member.name,member.role);
         const roster=()=>Object.fromEntries(Array.from(this.coreAgents,([id,a])=>[id,a.config.role]));
         let hiring=false;
+        const validAvatar=(n:unknown)=>typeof n==='number'&&Number.isInteger(n)&&n>=0&&n<24;
+        const validName=(name:string,id?:string)=>/^[a-zA-Z]{2,16}$/.test(name)&&!['user','system','team','constructor','everyone','everybody','anyone','anybody'].includes(name.toLowerCase())&&!Array.from(this.coreAgents).some(([key,a])=>key!==id&&a.config.name.toLowerCase()===name.toLowerCase());
+        this.onMessage('edit-member',async(client,m)=>{
+            const agent=this.coreAgents.get(m?.id),state=this.state.agents.get(m?.id);
+            const name=typeof m?.name==='string'?m.name.trim():'',role=typeof m?.role==='string'?m.role.trim():'';
+            if(!agent||!state||hiring||!validName(name,m.id)||!role||role.length>48||!validAvatar(m.avatar)){
+                client.send('staff-error','Choose a unique first name, role and character.');return;
+            }
+            hiring=true;
+            try{
+                await this.memoryStore.saveProfile(m.id,name,role,m.avatar);
+                agent.config.name=state.name=name;
+                agent.config.role=role;state.avatar=m.avatar;
+                this.broadcast('roster',roster());
+                client.send('staff-saved',m.id);
+            }catch{client.send('staff-error','Could not save this profile.')}
+            finally{hiring=false}
+        });
         this.onMessage('hire',async(client,m)=>{
             const name=typeof m?.name==='string'?m.name.trim():'';
             const role=typeof m?.role==='string'?m.role.trim():'';
             const id=name.toLowerCase();
-            if(hiring || this.coreAgents.size>=7 || !/^[a-zA-Z]{2,16}$/.test(name) || !role || role.length>48 || this.coreAgents.has(id) || ['user','system','team','constructor','everyone'].includes(id)){
+            if(!validName(name)||(m.avatar!==undefined&&!validAvatar(m.avatar))||hiring || this.coreAgents.size>=7 || !/^[a-zA-Z]{2,16}$/.test(name) || !role || role.length>48 || this.coreAgents.has(id) || ['user','system','team','constructor','everyone'].includes(id)){
                 client.send('staff-error','Use a unique first name and role. Up to seven teammates.');return;
             }
             hiring=true;
             try{
-              await this.memoryStore.hire(id,name,role);
-              await setupCoreAgent(id,name,role);
+              await this.memoryStore.hire(id,name,role,m.avatar);
+              await setupCoreAgent(id,name,role,m.avatar);
               this.rebuildRelationshipGraph();
               this.broadcast('roster',roster());
             }catch{client.send('staff-error','Could not add teammate. Refresh and retry.')}
@@ -215,7 +282,11 @@ export class OfficeRoom extends Room<OfficeState> {
                 const prev=this.state.agents.get(this.workerAgent);
                 if(prev?.action==='reviewing')prev.action='idle';
             }
-            this.workerAgent=active;
+            if(this.workerAgent!==active&&active&&this.workerState&&this.clients.length&&!this.speakingUntil.size){
+                const a=this.state.agents.get(active);
+                if(a){a.thought='Meadow · '+state.phase;this.speakingUntil.set(active,Date.now()+4800)}
+            }
+            if(active&&this.clients.length)this.record(active,'Meadow worker',state.phase);this.workerAgent=active;
             const reviewer=this.state.agents.get(active);
             if(reviewer && reviewer.action==='idle')reviewer.action='reviewing';
             this.reviewContext=state.reports[0]?'Static review evidence only, not a build or a test run: '+JSON.stringify({fix:state.candidate&&{status:state.candidate.status,failed:state.candidate.failed,checks:state.candidate.count},report:state.reports[0]}).slice(0,1900):'';
@@ -287,7 +358,7 @@ export class OfficeRoom extends Room<OfficeState> {
                 this.synced.add(client);
                 client.send('chat-history', this.history);
             }
-            client.send('roster',roster());
+            client.send('activity-history',this.events);client.send('roster',roster());
             if(worker)client.send('worker',worker.status());
             client.send('notes', this.notes);
             client.send('runtime',{ model: models.chat, provider, models });
@@ -305,29 +376,35 @@ export class OfficeRoom extends Room<OfficeState> {
             if (!models.task || this.turns.length || this.running.has(id) || this.thinkingLocks.get(id) || (provider==='ollama' && (this.running.size || Array.from(this.thinkingLocks.values()).some(Boolean)))) {
                 client.send('refused',{title,reason:models.task?'Busy. Retry when idle.':'Configure a model first.'}); return;
             }
+            if(this.pair?.ids.includes(id))this.finishPair();
+            const consult=/\b(notes?|documentation|docs?|knowledge|markdown|context|decisions?)\b/i.test(title);
+            if(consult)this.move(id,{x:10,y:2});
             this.running.add(id);
-            agent.currentTask=state.currentTask=title;
-            state.action='work';
+            agent.currentTask=state.currentTask=title;this.record(id,'Task',title);
+            state.action=this.paths.has(id)?'walk':'work';
             let task=-1;
             try {
                 task=await this.memoryStore.createTask(title,id);
                 await this.memoryStore.assignTask(task,id);
                 this.broadcast('tasks-sync',await this.memoryStore.getTasks());
+                if(consult)for(let tries=0;tries<85&&this.paths.has(id);tries++)await new Promise(resolve=>setTimeout(resolve,100));
                 const reply=await adapter.complete({model:models.task,messages:[
-                    {role:'system',content:'You are '+agent.config.name+', '+agent.config.role+'. Return a concise proposal for Denis. You cannot run code, access repositories or ship changes. Never claim you did. Project notes: '+this.context()},
+                    {role:'system',content:'You are '+agent.config.name+', '+agent.config.role+'. Return a concise proposal for Denis in plain technical English. Explain the current behavior, who it affects, the proposed change, one illustrative before and after example if useful, risks, checks still needed and exactly what decision you need. Distinguish verified facts from assumptions. Never invent evidence, screenshots or links. You cannot run code, access repositories or ship changes. Never claim you did. Project notes: '+this.context()},
                     {role:'user',content:JSON.stringify({past:agent.getRecentMemories(4),chat:this.history.slice(-4).map(m=>[m.sender,m.text.slice(0,350)]),task:title})}
                 ]});
                 if(!reply.content.trim()) throw Error('Empty response');
                 await this.memoryStore.report(task,'review',reply.content);
+                this.record(id,'Review ready',title);this.speak(id,'Ready for review: '+title);
                 const entry={type:'task_result' as const,content:(title+' — '+reply.content).slice(0,900),timestamp:new Date().toISOString(),importance:0.8};
                 agent.addMemory(entry);
                 await this.memoryStore.saveMemory(id,entry,this.sessionId);
             } catch {
-                if(task>0) await this.memoryStore.report(task,'failed','Check provider, model, context size and connection.');
+                this.record(id,'Task failed',title);if(task>0) await this.memoryStore.report(task,'failed','Check provider, model, context size and connection.');
             } finally {
                 this.running.delete(id);
                 agent.currentTask=state.currentTask='';
                 state.action='idle';
+                if(consult&&state.y===2&&!this.paths.has(id))this.move(id,this.home(id));
                 this.broadcast('tasks-sync',await this.memoryStore.getTasks());
             }
         });
@@ -354,16 +431,30 @@ export class OfficeRoom extends Room<OfficeState> {
         });
     }
 
-    private speak(id: string, text: string) {
+    private speak(id: string, text: string, delay=0) {
+        this.record(id,'Message',text);
+        this.publish({sender:this.state.agents.get(id)!.name,text});
+        if(delay){this.clock.setTimeout(()=>{
+            if(!this.running.has(id)&&!this.state.agents.get(id)?.thought)this.showBubble(id,text,5000);
+        },delay);return}
+        this.showBubble(id,text);
+    }
+    private showBubble(id:string,text:string,ttl?:number){
         const state = this.state.agents.get(id)!;
-        this.publish({ sender: state.name, text });
+
         // The legacy schema field now carries only visible speech.
-        state.thought = text.length > 115 ? text.slice(0, 112).trimEnd() + '…' : text;
-        this.speakingUntil.set(id, Date.now() + 12000);
+        state.thought = text;
+        this.speakingUntil.set(id, Date.now() + (ttl??Math.max(9000,Math.min(180000,text.length*72))));
+        while(this.speakingUntil.size>2){
+            const oldest=this.speakingUntil.keys().next().value!;
+            this.state.agents.get(oldest)!.thought='';
+            this.speakingUntil.delete(oldest);
+        }
     }
 
     private receiveChat(text: string, client: Client) {
         const zone = destination(text);
+        const joint=/\b(discuss|talk|collaborate|debate|brainstorm|compare|coordinate|review together)\b/i.test(text)&&!/\b(not|never|avoid|don['’]t)\b/i.test(text);
         const team = Array.from(this.coreAgents.values(), a => a.config);
         const previous = this.history.slice().reverse().find(line => team.some(a => a.name === line.sender));
         const ids = recipients(text, team, !!zone, previous?.sender);
@@ -372,17 +463,30 @@ export class OfficeRoom extends Room<OfficeState> {
             return;
         }
         const prior = this.history.slice(-6);
+        const followUp=/\b(anyone else|anybody else|who else|the others|rest of (?:you|the team))\b/i.test(text);
+        const topic=followUp?this.history.slice().reverse().find(m=>m.sender==='User'&&!/anyone else|anybody else|who else/i.test(m.text))?.text||text:text;
         this.publish({ sender: 'User', text });
-        if (zone) {
+        const requested=/\b(?:play|grab|get|drink|have|eat)\b.*?\b(ping[ -]?pong|table tennis|coffee|water|snack)\b/i.exec(text)?.[1]?.toLowerCase();
+        if(requested&&!/\b(?:not|never|avoid|don['’]t)\b/i.test(text)){
+            const game=/pong|tennis/.test(requested);
+            const players=game&&ids.length===1?[ids[0],...team.map(a=>a.id).filter(other=>other!==ids[0]&&this.free(other)).slice(0,1)]:ids;
+            if(players.some(id=>this.pair?.ids.includes(id))||this.breaks.size||players.length!==(game?2:1)||!players.every(id=>this.free(id))){
+                this.publish({sender:'System',text:game?'Choose two available teammates for table tennis.':'Choose one available teammate for a break.'});return;
+            }
+            this.startBreak(players,game?'pong':requested,Date.now());
+            return;
+        }
+        if (zone&&!(zone==="lounge"&&ids.length===2&&joint)) {
             for (const id of ids) {
                 const index = team.findIndex(a => a.id === id);
                 const state = this.state.agents.get(id)!;
-                if(this.resting?.id===id)this.resting=undefined;
+                if(this.pair?.ids.includes(id))this.finishPair();
+                this.breaks.delete(id);
                 this.nextBreak=Date.now()+180000;
                 const path = route(state, seat(zone, index), index);
                 this.paths.set(id, path);
                 state.action = path.length ? 'walk' : 'idle';
-                const place = places[zone].label;
+                const place = places[zone].label;this.record(id,'Location','Heading to the '+place);
                 if (ids.length === 1) this.speak(id, path.length ? 'On my way to the ' + place + '.' : 'I’m already at the ' + place + '.');
             }
             if (ids.length > 1) {
@@ -391,18 +495,32 @@ export class OfficeRoom extends Room<OfficeState> {
             }
             return;
         }
+        if((ids.length>1||followUp)&&/\b(status(?:es)?|updates?|check[ -]?in|progress|what (?:is|are) .{0,24}working on)\b/i.test(topic)&&!joint){
+            const actions:Record<string,string>={coffee:'Taking a coffee break',water:'Getting water',reading:'Reading',snack:'Having a snack',pong:'Playing table tennis',thinking:'Preparing a response',walk:'On the move',reviewing:'Reviewing Meadow'};
+            for(const id of ids){
+                const a=this.state.agents.get(id)!;
+                const last=this.events.slice().reverse().find(e=>e.id===id&&['Task failed','Review ready'].includes(e.kind));
+                const info=a.currentTask?'Working on '+a.currentTask:id===this.workerAgent?'Meadow · '+JSON.parse(this.workerState).phase:actions[a.action]||'Available for a new task';
+                this.speak(id,this.coreAgents.get(id)!.config.role+' — '+info+(last&&!a.currentTask?' · '+last.kind+' — '+last.text.slice(0,100):''),ids.indexOf(id)*3200);
+            }
+            return;
+        }
         if (!models.chat) {
             this.publish({ sender: 'System', text: 'Configure a chat model to receive replies. Room directions still work.' });
             return;
         }
-        for (const id of ids) this.turns.push({ id, text, prior });
+        const discuss=ids.length===2&&joint&&this.confer(ids);
+        const board=ids.length===1&&/\b(notes?|documentation|docs?|knowledge|markdown|board|context|decisions?)\b/i.test(text)&&!this.pair?.ids.includes(ids[0]);
+        if(board){this.record(ids[0],'Reference','Checking project notes and knowledge.md');this.move(ids[0],{x:10,y:2});}
+        for(const [i,id] of ids.entries())this.turns.push({id,text:followUp?'Give your own perspective on the earlier request: '+topic:text,prior,board,peer:discuss?ids[1-i]:undefined});
     }
 
-    private async answer({ id, text, prior }: ChatTurn) {
+    private async answer({ id, text, prior,peer,board }: ChatTurn) {
         const agent = this.coreAgents.get(id)!;
         const state = this.state.agents.get(id)!;
         this.running.add(id);
         if (!this.paths.get(id)?.length) state.action = 'thinking';
+        this.record(id,'Request',text);
         const streaming = provider === 'ollama' && 'stream' in adapter ? adapter : null;
         try {
             const request: CompletionRequest = {
@@ -412,16 +530,16 @@ export class OfficeRoom extends Room<OfficeState> {
                     {
                         role: 'system',
                         content: 'You are ' + agent.config.name + ', the ' + agent.config.role +
-                            ' at Sheepjet Office. Reply directly to Denis in natural language. Only write the words you say. ' +
+                            ' at Sheepjet Office. '+(peer?'Speak directly to '+this.state.agents.get(peer)!.name+' about the request. Respond to their latest point in one concise sentence. ':board?'Report one relevant finding from the supplied notes or explain what is missing. Never invent sources. ':'Reply directly to Denis in natural language. ')+'Only write the words you say. ' +
                             'Keep greetings brief. No planning notes, thought process, JSON or speaker prefix. ' +
                             'You can discuss and propose work. You cannot execute commands, browse or access repositories in chat. ' +
-                            'Approved project notes: ' + this.context()
+                            (peer?'Stay on the requested topic. Give one concrete, specific suggestion or build on the previous speaker. Do not claim you performed work. Company: '+this.company.name:'Approved project notes: ' + this.context())
                     },
                     {
                         role: 'user',
                         content: JSON.stringify({
-                            background: agent.memories.filter(m => m.type !== 'thought').slice(-3).map(m => m.content.slice(0, 350)),
-                            earlierConversation: prior.map(line => ({ ...line, text: line.text.slice(0, 350) })),
+                            background: peer?[]:agent.memories.filter(m => m.type !== 'thought').slice(-3).map(m => m.content.slice(0, 350)),
+                            earlierConversation: (peer?this.history.slice(-2).filter(line=>line.sender===this.state.agents.get(peer)!.name):prior).map(line => ({ ...line, text: line.text.slice(0, 350) })),
                             messageFromDenis: text
                         })
                     }
@@ -446,13 +564,21 @@ export class OfficeRoom extends Room<OfficeState> {
             }
             const content = publicReply(raw);
             if (!content) throw Error('No public reply');
-            this.speak(id, content);
+            this.speak(id, peer?'(to '+this.state.agents.get(peer)!.name+') '+content:content);
+            if(peer){
+                this.state.agents.get(peer)!.thought='';
+                this.speakingUntil.delete(peer);
+                if(this.pair)this.pair.until=Date.now()+9500;
+            }
         } catch {
             this.publish({ sender: 'System', text: state.name + ' couldn’t reply. Check the model and connection, then try again.' });
         } finally {
             if (streaming) this.broadcast('chat-preview', { sender: state.name, text: '' });
             this.running.delete(id);
-            if (!this.paths.get(id)?.length) state.action = 'idle';
+            if (!this.paths.get(id)?.length) {
+                state.action='idle';
+                if(board&&state.y===2)this.clock.setTimeout(()=>{if(state.y===2&&!this.paths.has(id)&&this.free(id))this.move(id,this.home(id))},9000);
+            }
         }
     }
 
@@ -468,7 +594,7 @@ export class OfficeRoom extends Room<OfficeState> {
             advance(agent, path);
             if (!path.length) {
                 this.paths.delete(id);
-                agent.direction = 'down';
+                agent.direction = facing(agent);
                 agent.action = this.running.has(id) ? (agent.currentTask ? 'work' : 'thinking') : 'idle';
             } else agent.action = 'walk';
         }
@@ -489,6 +615,8 @@ export class OfficeRoom extends Room<OfficeState> {
         this.takeBreak(Date.now());
         if (this.turns.length) {
             if (!this.running.size && !Array.from(this.thinkingLocks.values()).some(Boolean)) {
+                const turn=this.turns[0];
+                if(this.paths.has(turn.id)||(turn.peer&&this.paths.has(turn.peer)))return;
                 void this.answer(this.turns.shift()!);
             }
             return;
@@ -497,8 +625,8 @@ export class OfficeRoom extends Room<OfficeState> {
         // ─── AGENT THINK CYCLE ───
         this.coreAgents.forEach((coreAgent, id) => {
             if (provider==='ollama' && (this.running.size || Array.from(this.thinkingLocks.values()).some(Boolean))) return;
-            if (!this.running.has(id) && !this.thinkingLocks.get(id) && this.steps.delete(id)) {
-                coreAgent.config.inference.systemPrompt = 'Team discussion. Tools: create_task, hire_agent, write_note. For a status update, choose talk with target Denis and put the complete reply in message. '+this.context();
+            if (!this.pair && !this.running.has(id) && !this.thinkingLocks.get(id) && this.steps.delete(id)) {
+                coreAgent.config.inference.systemPrompt = 'Team discussion. For a concrete dependency, use talk with a teammate name and ask one specific question. For project facts use the approved notes. Tools: create_task, hire_agent, write_note. For a status update, choose talk with target Denis and put the complete reply in message. '+this.context();
                 this.thinkingLocks.set(id, true);
 
                 const agentState = this.state.agents.get(id);
@@ -548,14 +676,15 @@ export class OfficeRoom extends Room<OfficeState> {
                             };
                             targetAgent.receiveMessage(msg);
 
-                            this.speak(id, '(to ' + targetAgent.config.name + ') ' + decision.message);
+                            const line='(to '+targetAgent.config.name+') '+decision.message;
+                            if(!this.confer([id,targetId],line))this.speak(id,line);
                             this.emitHighlight(
                                 'conversation',
                                 `${coreAgent.config.name} pinged ${targetAgent.config.name}`,
                                 decision.message.slice(0, 120),
                                 id
                             );
-                            this.updateRelationship(id, targetId, 0.08);
+                            this.record(targetId,'From '+coreAgent.config.name,decision.message);this.updateRelationship(id, targetId, 0.08);
 
                             // Save conversation memory
                             await this.memoryStore.saveMemory(id, {
@@ -571,7 +700,7 @@ export class OfficeRoom extends Room<OfficeState> {
 
                     // ─── HANDLE TOOL EXECUTION ───
                     if (decision.action === 'use_tool' && decision.toolCall) {
-                        // Special case: agent-created tasks
+                        this.record(id,'Tool requested',decision.toolCall.name);
                         if (decision.toolCall.name === 'create_task') {
                             const { title, assignee } = decision.toolCall.params;
                             const targetId = assignee?.toLowerCase() || this.autoAssignAgent();
@@ -607,6 +736,7 @@ export class OfficeRoom extends Room<OfficeState> {
                                 decision.toolCall.name,
                                 decision.toolCall.params
                             );
+                            this.record(id,result.success?'Tool completed':'Tool failed',decision.toolCall.name);
 
                             this.broadcast('chat', {
                                 sender: coreAgent.config.name,

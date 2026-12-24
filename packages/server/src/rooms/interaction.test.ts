@@ -1,4 +1,4 @@
-import { advance, destination, places, recipients, route, seat, Zone } from './interaction';
+import { advance, clear, destination, places, recipients, route, seat, Zone } from './interaction';
 import { MemoryStore } from '../memory/MemoryStore';
 
 const team = [{ id: 'alice', name: 'Alice' }, { id: 'bob', name: 'Bob' }];
@@ -14,6 +14,9 @@ it('distinguishes directions from discussion and negated instructions', () => {
 });
 
 it('keeps ordinary conversation to one responder and honors explicit directions', () => {
+    expect(recipients('what are status from everybody?',team,false)).toEqual(['alice','bob']);
+    expect(recipients('anyone else?',team,false,'Alice')).toEqual(['bob']);
+    expect(recipients('Bob, please update everyone',team,false)).toEqual(['bob']);
     expect(recipients('hi', team, false)).toEqual(['alice']);
     expect(recipients('what about our roadmap?', team, false)).toEqual(['bob']);
     expect(recipients('why?', team, false, 'Bob')).toEqual(['bob']);
@@ -31,7 +34,7 @@ it('routes all hires via clear aisles and stays still after arrival', () => {
             const { x, y } = agent;
             advance(agent, path);
             expect(Math.abs(agent.x - x) + Math.abs(agent.y - y)).toBe(1);
-            if (agent.y > 13 && agent.y < 20) expect([6, 21]).toContain(agent.x);
+            if(path.length) expect(clear(agent.x,agent.y)).toBe(true);
         }
         expect(path).toEqual([]);
         advance(agent, path);
