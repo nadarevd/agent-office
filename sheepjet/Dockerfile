@@ -1,5 +1,5 @@
 FROM node:24-bookworm-slim
-RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates curl chromium fonts-liberation \
+RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates curl chromium fonts-liberation git \
     && rm -rf /var/lib/apt/lists/*
 WORKDIR /app
 COPY package.json package-lock.json ./

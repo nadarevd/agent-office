@@ -4,6 +4,7 @@ import { Server } from 'colyseus';
 import { createServer } from 'http';
 import {companies} from './companies';
 import { OfficeRoom } from './rooms/OfficeRoom';
+import { inspectRepository, repositories } from './sourceControl';
 
 // Setup Express
 const app = express();
@@ -12,6 +13,26 @@ app.use(express.static(resolve(__dirname,'../../ui/dist')));
 app.get('/healthz', (_req,res)=>res.json({ok:true}));
 
 app.get('/api/offices', (_req,res)=>res.json(companies.list()));
+let activeGitReads = 0;
+app.post('/api/source-control', async (req, res) => {
+    res.set('Cache-Control', 'no-store');
+    if (req.headers.origin !== origin || !req.is('application/json')) return res.sendStatus(403);
+    const { company, repo, ...query } = req.body ?? {};
+    if (!companies.list().some(entry => entry.id === company)) return res.sendStatus(404);
+    const root = process.env.OFFICE_REPOS_ROOT;
+    if (!root) return res.json({ repositories: [] });
+    if (activeGitReads >= 6) return res.status(429).json({ error: 'Git is busy. Try again shortly.' });
+    activeGitReads++;
+    try {
+        if (typeof repo !== 'string') return res.json({ repositories: await repositories(root, company) });
+        const result = await inspectRepository(root, company, repo, query);
+        return result ? res.json(result) : res.sendStatus(404);
+    } catch {
+        return res.status(503).json({ error: 'Office could not read this checkout or the diff is too large.' });
+    } finally {
+        activeGitReads--;
+    }
+});
 app.post('/api/offices', (req,res)=>{
     if(req.headers.origin !== origin || !req.is('application/json')) return res.sendStatus(403);
     try {return res.status(201).json(companies.create(req.body?.name))}

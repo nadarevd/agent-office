@@ -5,6 +5,7 @@ import { eventBus } from "./events";
 import "./office.css";
 import "./workspace.css";
 import { OfficeChat, useOfficeChat, Portrait, portraits } from "./OfficeChat";
+import { SourceControl } from "./SourceControl";
 import {
   UsersRound,
   ListChecks,
@@ -17,6 +18,7 @@ import {
   ChevronRight,
   MapPin,
   ArrowUpRight,
+  GitBranch,
 } from "lucide-react";
 
 type Task = {
@@ -35,8 +37,8 @@ type Person = {
   currentTask: string;
   thought: string;
 };
-const tabs = ["Chat", "Team", "Tasks", "Notes"];
-const icons = [MessageCircle, UsersRound, ListChecks, NotebookText];
+const tabs = ["Chat", "Team", "Tasks", "Notes", "Git"];
+const icons = [MessageCircle, UsersRound, ListChecks, NotebookText, GitBranch];
 function signal(name: string, detail: unknown) {
   eventBus.dispatchEvent(new CustomEvent(name, { detail }));
 }
@@ -338,12 +340,13 @@ export function App() {
                 ← Team
               </button>
             ) : (
-              <strong>{tab}</strong>
+              <strong>{tab === "Git" ? "Source Control" : tab}</strong>
             )}
             <button aria-label="Close" onClick={() => open("")}>
               <X />
             </button>
           </div>
+          {tab === "Git" && <SourceControl key={company} company={company} />}
           {tab === "Notes" && (
             <>
               <small className="privacy">

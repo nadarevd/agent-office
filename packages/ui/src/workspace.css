@@ -730,6 +730,114 @@ body #phaser-container {
 #ui-root nav button[aria-pressed="true"]:hover {
   background: #383838;
 }
+#ui-root .source-control {
+  display: grid;
+  gap: 12px;
+  min-width: 0;
+}
+#ui-root .git-toolbar,
+#ui-root .git-current {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+#ui-root .git-toolbar select,
+#ui-root .git-history select {
+  width: 100%;
+  min-width: 0;
+}
+#ui-root .git-current {
+  margin: 0;
+  color: #b7c9ed;
+  overflow-wrap: anywhere;
+}
+#ui-root .git-card {
+  min-width: 0;
+  padding: 12px;
+  border: 1px solid var(--edge);
+  border-radius: 10px;
+  background: #202020;
+}
+#ui-root .git-card h3 {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+  margin: 0 0 8px;
+  font-size: 14px;
+  overflow-wrap: anywhere;
+}
+#ui-root .git-card details {
+  margin: 4px 0;
+}
+#ui-root .git-card summary {
+  padding: 6px 3px;
+  font-size: 13px;
+}
+#ui-root .git-change {
+  display: grid;
+  grid-template-columns: 16px minmax(0, 1fr);
+  align-items: baseline;
+  gap: 6px;
+  padding-inline-start: 5px;
+}
+#ui-root .git-change > :first-child {
+  color: #b7c9ed;
+  font: 12px ui-monospace, monospace;
+}
+#ui-root .git-change button,
+#ui-root .git-graph button {
+  min-height: 28px;
+  min-width: 0;
+  padding: 4px 6px;
+  border: 0;
+  background: transparent;
+  text-align: left;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+#ui-root .git-change button:hover,
+#ui-root .git-graph button:hover {
+  background: #303030;
+}
+#ui-root .git-graph {
+  margin-top: 10px;
+}
+#ui-root .git-graph-row {
+  display: flex;
+  align-items: flex-start;
+  min-height: 14px;
+}
+#ui-root .git-rail {
+  max-width: 35%;
+  overflow: hidden;
+  color: #a8c6f2;
+  font: 13px/14px ui-monospace, monospace;
+  white-space: pre;
+}
+#ui-root .git-graph button {
+  display: grid;
+  flex: 1;
+  justify-content: start;
+  justify-items: start;
+  gap: 2px;
+  padding-top: 0;
+  padding-bottom: 8px;
+}
+#ui-root .git-refs {
+  color: #b7c9ed;
+  font-size: 11px;
+}
+#ui-root .git-patch pre {
+  max-height: 360px;
+  overflow: auto;
+  padding: 8px;
+  margin-bottom: 0;
+  background: #161616;
+  border-radius: 6px;
+  font: 12px/1.55 ui-monospace, monospace;
+}
+#ui-root .git-patch .added { color: #a7ddb4; }
+#ui-root .git-patch .removed { color: #f2aaa5; }
 #ui-root .new-task[aria-expanded="false"],
 #ui-root .candidate > button:first-of-type,
 #ui-root form > div > button:last-child,
