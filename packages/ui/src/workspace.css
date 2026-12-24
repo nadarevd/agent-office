@@ -730,48 +730,79 @@ body #phaser-container {
 #ui-root nav button[aria-pressed="true"]:hover {
   background: #383838;
 }
+#ui-root .panel.git {
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  padding-bottom: 8px;
+}
+#ui-root .panel.git .heading {
+  margin-bottom: 6px;
+}
 #ui-root .source-control {
-  display: grid;
-  gap: 12px;
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 5px;
+  min-height: 0;
   min-width: 0;
 }
 #ui-root .git-toolbar,
-#ui-root .git-current {
+#ui-root .git-branch-picker {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: 5px;
 }
 #ui-root .git-toolbar select,
-#ui-root .git-history select {
+#ui-root .git-branch-picker select {
   width: 100%;
   min-width: 0;
+  min-height: 30px;
+  padding: 3px 5px;
+  font-size: 12px;
 }
-#ui-root .git-current {
-  margin: 0;
+#ui-root .git-branch-picker {
+  flex: 1;
+  min-width: 0;
   color: #b7c9ed;
-  overflow-wrap: anywhere;
+}
+#ui-root .git-toolbar > select { flex: 1; }
+#ui-root .git-toolbar > button { min-height: 30px; padding: 3px 6px; }
+#ui-root .git-work {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+}
+#ui-root .git-history {
+  display: flex;
+  flex-direction: column;
+  flex: 0 0 41%;
+  min-height: 100px;
+  overflow: hidden;
+}
+#ui-root .git-history .git-graph {
+  min-height: 0;
+  overflow: auto;
 }
 #ui-root .git-card {
   min-width: 0;
-  padding: 12px;
-  border: 1px solid var(--edge);
-  border-radius: 10px;
-  background: #202020;
+  padding: 6px 0;
+  border-top: 1px solid var(--edge);
 }
 #ui-root .git-card h3 {
   display: flex;
   justify-content: space-between;
   gap: 8px;
-  margin: 0 0 8px;
-  font-size: 14px;
+  margin: 0 0 3px;
+  font-size: 13px;
   overflow-wrap: anywhere;
 }
 #ui-root .git-card details {
   margin: 4px 0;
 }
 #ui-root .git-card summary {
-  padding: 6px 3px;
-  font-size: 13px;
+  padding: 2px 3px;
+  font-size: 12px;
 }
 #ui-root .git-change {
   display: grid;
@@ -786,9 +817,10 @@ body #phaser-container {
 }
 #ui-root .git-change button,
 #ui-root .git-graph button {
-  min-height: 28px;
+  min-height: 23px;
   min-width: 0;
-  padding: 4px 6px;
+  padding: 1px 4px;
+  font-size: 12px;
   border: 0;
   background: transparent;
   text-align: left;
@@ -800,7 +832,7 @@ body #phaser-container {
   background: #303030;
 }
 #ui-root .git-graph {
-  margin-top: 10px;
+  margin-top: 2px;
 }
 #ui-root .git-graph-row {
   display: flex;
@@ -821,7 +853,7 @@ body #phaser-container {
   justify-items: start;
   gap: 2px;
   padding-top: 0;
-  padding-bottom: 8px;
+  padding-bottom: 4px;
 }
 #ui-root .git-refs {
   color: #b7c9ed;

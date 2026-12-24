@@ -60,6 +60,18 @@ export function parseGraph(output: string) {
 }
 
 const patchOptions = ['--no-ext-diff', '--no-textconv', '--no-color', '--ignore-submodules=all'];
+export function parseBranchChanges(output: string) {
+    const fields = output.split('\0');
+    const changes = [];
+    for (let i = 0; fields[i];) {
+        const index = fields[i++][0];
+        const first = fields[i++];
+        const renamed = index === 'R' || index === 'C';
+        changes.push({ index, worktree: ' ', path: renamed ? fields[i++] : first, from: renamed ? first : undefined });
+    }
+    return changes;
+}
+
 export async function inspectRepository(root: string, company: string, repo: string, query: {
     ref?: unknown; file?: unknown; section?: unknown; commit?: unknown;
 }) {
@@ -68,13 +80,33 @@ export async function inspectRepository(root: string, company: string, repo: str
     const config = await git(path, 'config', '--local', '--list', '--name-only', '--null', '--no-includes');
     if (config.split('\0').some(key => /^(?:filter\.|include(?:if)?\.|core\.worktree$)/i.test(key)))
         throw Error('Unsupported checkout configuration');
+    const [refs, currentRef] = await Promise.all([
+        git(path, 'for-each-ref', '--count=150', '--sort=-committerdate', '--format=%(refname)%00%(committerdate:short)%00%(symref)', 'refs/heads', 'refs/remotes'),
+        git(path, 'symbolic-ref', '--quiet', 'HEAD').then(result => result.trim()).catch(() => '')
+    ]);
+    const branches = refs.trimEnd().split('\n').filter(Boolean).flatMap(row => {
+        const [ref, date, symbolic] = row.split('\0');
+        return symbolic ? [] : [{ ref, date, name: ref.replace(/^refs\/(heads|remotes)\//, '') }];
+    });
+    const selected = branches.find(branch => branch.ref === query.ref);
+    const comparison = selected && selected.ref !== currentRef
+        ? await git(path, 'merge-base', 'HEAD', selected.ref).then(result => result.trim() + '..' + selected.ref).catch(() => undefined)
+        : undefined;
 
     if (typeof query.commit === 'string' && /^(?:[a-f0-9]{40}|[a-f0-9]{64})$/.test(query.commit)) {
         const patch = await git(path, 'show', ...patchOptions, '--format=%h %s%n%an · %cs%n', query.commit, '--');
         return { patch: patch.slice(0, 36000), truncated: patch.length > 36000 };
     }
     if (typeof query.file === 'string' && query.file.length <= 4096 && !query.file.includes('\0') &&
-        (query.section === 'staged' || query.section === 'working')) {
+        (query.section === 'staged' || query.section === 'working' || query.section === 'branch')) {
+        if (query.section === 'branch') {
+            if (!comparison) return;
+            const paths = parseBranchChanges(await git(path, 'diff', ...patchOptions, '--name-status', '-z', comparison, '--'));
+            const change = paths.find(entry => entry.path === query.file);
+            if (!change) return;
+            const patch = await git(path, 'diff', ...patchOptions, comparison, '--', change.path, ...(change.from ? [change.from] : []));
+            return { patch: patch.slice(0, 36000), truncated: patch.length > 36000 };
+        }
         const status = parseStatus(await git(path, 'status', '--porcelain=v1', '-z', '--branch', '--untracked-files=all', '--ignore-submodules=all'));
         const change = status.changes.find(entry => entry.path === query.file && entry.index !== '?');
         if (!change) return;
@@ -83,19 +115,15 @@ export async function inspectRepository(root: string, company: string, repo: str
         return { patch: patch.slice(0, 36000), truncated: patch.length > 36000 };
     }
 
-    const [status, refs] = await Promise.all([
-        git(path, 'status', '--porcelain=v1', '-z', '--branch', '--untracked-files=all', '--ignore-submodules=all'),
-        git(path, 'for-each-ref', '--count=150', '--sort=-committerdate', '--format=%(refname)%00%(committerdate:short)%00%(symref)', 'refs/heads', 'refs/remotes')
-    ]);
-    const branches = refs.trimEnd().split('\n').filter(Boolean).flatMap(row => {
-        const [ref, date, symbolic] = row.split('\0');
-        return symbolic ? [] : [{ ref, date, name: ref.replace(/^refs\/(heads|remotes)\//, '') }];
-    });
-    const selected = branches.find(branch => branch.ref === query.ref);
-    const { branch, changes } = parseStatus(status);
+    const status = await git(path, 'status', '--porcelain=v1', '-z', '--branch', '--untracked-files=all', '--ignore-submodules=all');
+    const { branch, changes: workingChanges } = parseStatus(status);
+    const branchFocus = !!selected && selected.ref !== currentRef;
+    const changes = branchFocus
+        ? comparison ? parseBranchChanges(await git(path, 'diff', ...patchOptions, '--name-status', '-z', comparison, '--')) : []
+        : workingChanges;
     const graph = branches.length || !status.startsWith('## No commits yet') ?
         await git(path, 'log', '--graph', '--date-order', '--no-color', '--decorate=short', '--max-count=80',
             '--format=%x1f%H%x1f%h%x1f%an%x1f%cs%x1f%D%x1f%s',
-            ...(selected ? [selected.ref] : ['--branches', '--remotes', 'HEAD']), '--').catch(() => '') : '';
-    return { branch, changes: changes.slice(0, 500), changeCount: changes.length, branches, graph: parseGraph(graph) };
+            selected?.ref ?? (currentRef || 'HEAD'), '--').catch(() => '') : '';
+    return { branch, currentRef, branchFocus, canCompare: !!comparison, changes: changes.slice(0, 500), changeCount: changes.length, branches, graph: parseGraph(graph) };
 }

@@ -5,12 +5,15 @@ type Change = { path: string; from?: string; index: string; worktree: string };
 type Commit = { rail: string; id?: string; short?: string; author?: string; date?: string; refs?: string; subject?: string };
 type Snapshot = {
   branch: string;
+  currentRef: string;
+  branchFocus: boolean;
+  canCompare: boolean;
   changes: Change[];
   changeCount: number;
   branches: { ref: string; name: string; date: string }[];
   graph: Commit[];
 };
-type Selection = { file: string; section: "staged" | "working" } | { commit: string };
+type Selection = { file: string; section: "staged" | "working" | "branch" } | { commit: string };
 type Patch = { patch: string; truncated: boolean };
 
 async function read<T>(query: object, signal: AbortSignal): Promise<T> {
@@ -33,6 +36,7 @@ export function SourceControl({ company }: { company: string }) {
   const [ref, setRef] = useState("");
   const [refresh, setRefresh] = useState(0);
   const [snapshot, setSnapshot] = useState<Snapshot>();
+  const [shownRef, setShownRef] = useState("");
   const [error, setError] = useState("");
   const [selection, setSelection] = useState<Selection>();
   const [patch, setPatch] = useState<Patch>();
@@ -57,6 +61,7 @@ export function SourceControl({ company }: { company: string }) {
         const result = await read<Snapshot>({ company, repo, ref }, request.signal);
         if (request.signal.aborted) return;
         setSnapshot(result);
+        setShownRef(ref);
         setError("");
       } catch (e) {
         if (!request.signal.aborted) setError((e as Error).message);
@@ -74,16 +79,18 @@ export function SourceControl({ company }: { company: string }) {
     const request = new AbortController();
     setPatch(undefined);
     setPatchError("");
-    read<Patch>({ company, repo, ...selection }, request.signal)
+    read<Patch>({ company, repo, ref, ...selection }, request.signal)
       .then(setPatch).catch(e => { if (!request.signal.aborted) setPatchError(e.message); });
     return () => request.abort();
-  }, [company, repo, selection, refresh]);
+  }, [company, repo, ref, selection, refresh]);
 
-  const groups = snapshot ? [
+  const groups = !snapshot ? [] : snapshot.branchFocus
+    ? [{ title: "Committed on branch", section: "branch" as const, items: snapshot.changes }]
+    : [
     { title: "Staged", section: "staged" as const, items: snapshot.changes.filter(c => c.index !== " " && c.index !== "?") },
     { title: "Working tree", section: "working" as const, items: snapshot.changes.filter(c => c.worktree !== " " && c.index !== "?") },
     { title: "Untracked", section: undefined, items: snapshot.changes.filter(c => c.index === "?") },
-  ] : [];
+  ];
 
   return (
     <div className="source-control">
@@ -95,6 +102,19 @@ export function SourceControl({ company }: { company: string }) {
             {repos.map(name => <option key={name}>{name}</option>)}
           </select>
         )}
+        {snapshot && (
+          <div className="git-branch-picker">
+            <GitBranch aria-hidden="true" />
+            <select aria-label="Focus branch" value={ref} onChange={e => {
+              setRef(e.target.value); setSelection(undefined); setError("");
+            }}>
+              <option value="">{snapshot.branch.split("...")[0] || "Checked-out branch"}</option>
+              {snapshot.branches.filter(branch => branch.ref !== snapshot.currentRef).map(branch => (
+                <option key={branch.ref} value={branch.ref}>{branch.name}</option>
+              ))}
+            </select>
+          </div>
+        )}
         <button type="button" onClick={() => setRefresh(n => n + 1)} aria-label="Refresh Git">
           <RefreshCw />
         </button>
@@ -102,13 +122,19 @@ export function SourceControl({ company }: { company: string }) {
       {error && <p role="alert">{error}</p>}
       {!repos && !error && <p role="status">Looking for repositories…</p>}
       {repos?.length === 0 && <p>No repositories configured for this company.</p>}
-      {repo && !snapshot && !error && <p role="status">Reading {repo}…</p>}
-      {snapshot && (
+      {repo && (!snapshot || shownRef !== ref) && !error && <p role="status">Reading {repo}…</p>}
+      {snapshot && shownRef === ref && (
         <>
-          <p className="git-current"><GitBranch /> {snapshot.branch || "No branch"}</p>
+          <div className="git-work">
           <div className="git-card">
             <h3>Changes <small>{snapshot.changeCount}</small></h3>
-            {snapshot.changeCount === 0 && <p>Working tree is clean.</p>}
+            {snapshot.branchFocus && <p className="git-comparison">
+              {snapshot.canCompare ? "Changes since this branch diverged from " + snapshot.branch.split("...")[0] + "."
+                : "No common base found with the checked-out branch."}
+            </p>}
+            {snapshot.changeCount === 0 && (!snapshot.branchFocus || snapshot.canCompare) && (
+              <p>{snapshot.branchFocus ? "No unique changes on this branch." : "Working tree is clean."}</p>
+            )}
             {groups.filter(group => group.items.length).map(group => (
               <details key={group.title} open>
                 <summary>{group.title} <small>{group.items.length}</small></summary>
@@ -144,14 +170,9 @@ export function SourceControl({ company }: { company: string }) {
               )}
             </div>
           )}
+          </div>
           <div className="git-card git-history">
             <h3>Commit graph</h3>
-            <select aria-label="History branch" value={ref} onChange={e => { setRef(e.target.value); setSelection(undefined); }}>
-              <option value="">All branches</option>
-              {snapshot.branches.map(branch => (
-                <option key={branch.ref} value={branch.ref}>{branch.name}{branch.date && " · " + branch.date}</option>
-              ))}
-            </select>
             {!snapshot.graph.length && <p>No commits to show.</p>}
             <div className="git-graph">
               {snapshot.graph.map((commit, index) => (
