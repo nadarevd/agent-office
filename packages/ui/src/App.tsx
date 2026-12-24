@@ -1,3 +1,4 @@
+import { CompanyMenu, Hire, Reviews, Worker, company } from "./Company";
 import React, { useState, useEffect } from "react";
 import { getColyseusRoom } from "./game/Game";
 import { eventBus } from "./events";
@@ -23,6 +24,10 @@ function signal(name: string, detail: unknown) {
 }
 
 export function App() {
+  const [roles, setRoles] = useState<Record<string, string>>({});
+  const [staffError, setStaffError] = useState("");
+  const [worker, setWorker] = useState<Worker>();
+  const [workerError, setWorkerError] = useState("");
   const [notes, setNotes] = useState<
     {
       id: number;
@@ -64,6 +69,16 @@ export function App() {
       if (!r) return;
       setStatus("Live");
       refresh();
+      r.onMessage("roster", (d) => {
+        setRoles(d);
+        setStaffError("");
+      });
+      r.onMessage("staff-error", setStaffError);
+      r.onMessage("worker", (d) => {
+        setWorker(d);
+        setWorkerError("");
+      });
+      r.onMessage("worker-error", setWorkerError);
       r.onMessage("chat-history", setMessages);
       r.onMessage("chat-preview", setPreview);
       r.onMessage("notes", setNotes);
@@ -128,7 +143,7 @@ export function App() {
     <>
       <header>
         <img src="/office.png" alt="" width="28" height="28" />
-        <strong>Sheepjet</strong>
+        <CompanyMenu />
         <button
           disabled={status !== "Reconnect"}
           onClick={() => location.reload()}
@@ -231,6 +246,9 @@ export function App() {
               ))}
             </>
           )}
+          {tab === "Team" && people.length < 7 && (
+            <Hire key={people.length} error={staffError} />
+          )}
           {tab === "Team" &&
             people.map((a) => (
               <article key={a.id}>
@@ -243,7 +261,9 @@ export function App() {
                 >
                   {a.name} ↗
                 </button>
-                <small>{a.action}</small>
+                <small>
+                  {roles[a.id]} · {a.action}
+                </small>
                 <p>{a.currentTask || a.thought}</p>
                 <button
                   onClick={() => {
@@ -251,7 +271,7 @@ export function App() {
                     open("Tasks");
                   }}
                 >
-                  Assign task
+                  Request proposal
                 </button>
               </article>
             ))}
@@ -270,7 +290,7 @@ export function App() {
                   }
                 }}
               >
-                {!draft && (
+                {!draft && company === "meadow" && (
                   <button
                     type="button"
                     className="link"
@@ -288,7 +308,7 @@ export function App() {
                 <textarea
                   aria-label="Task"
                   rows={draft.startsWith("Meadow investigation") ? 7 : 3}
-                  placeholder="What should they investigate?"
+                  placeholder="Request a proposal from the team"
                   maxLength={1500}
                   value={draft}
                   onChange={(e) => write(e.target.value)}
@@ -311,6 +331,9 @@ export function App() {
                   </button>
                 </div>
               </form>
+              {worker && (
+                <Reviews worker={worker} live={live} error={workerError} />
+              )}
               {tasks.map((t) => (
                 <article key={t.id}>
                   <small>

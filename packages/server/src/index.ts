@@ -2,6 +2,7 @@ import { resolve } from 'node:path';
 import express from 'express';
 import { Server } from 'colyseus';
 import { createServer } from 'http';
+import {companies} from './companies';
 import { OfficeRoom } from './rooms/OfficeRoom';
 
 // Setup Express
@@ -10,29 +11,11 @@ app.use(express.json());
 app.use(express.static(resolve(__dirname,'../../ui/dist')));
 app.get('/healthz', (_req,res)=>res.json({ok:true}));
 
-// Basic REST API for Office Management
-app.get('/api/offices', (req, res) => {
-    res.json({ status: 'ok', offices: [] });
-});
-
-app.post('/api/vote-chaos', (req, res) => {
-    const room = OfficeRoom.getActiveRoom();
-    if (!room) {
-        res.status(503).json({ ok: false, error: 'No active office room.' });
-        return;
-    }
-    const { event, voterId } = req.body || {};
-    const result = room.registerAudienceVote(event || 'server_outage', voterId);
-    res.json({ ok: true, ...result });
-});
-
-app.get('/api/episode-recap', (req, res) => {
-    const room = OfficeRoom.getActiveRoom();
-    if (!room) {
-        res.status(503).json({ ok: false, error: 'No active office room.' });
-        return;
-    }
-    res.json({ ok: true, recap: room.getEpisodeRecap() });
+app.get('/api/offices', (_req,res)=>res.json(companies.list()));
+app.post('/api/offices', (req,res)=>{
+    if(req.headers.origin !== origin || !req.is('application/json')) return res.sendStatus(403);
+    try {return res.status(201).json(companies.create(req.body?.name))}
+    catch {return res.status(400).json({error:'Choose a unique name of up to 36 characters. Maximum 12 companies.'})}
 });
 
 // Create HTTP and Colyseus server
@@ -42,7 +25,7 @@ const colyseusServer = new Server({
 });
 
 // Define Rooms
-colyseusServer.define('office', OfficeRoom);
+colyseusServer.define('office', OfficeRoom).filterBy(['company']);
 
 // Start listening
 const PORT = Number(process.env.PORT || 4187);

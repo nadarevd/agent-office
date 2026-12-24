@@ -1,7 +1,9 @@
+import {companies,teamFor} from '../companies';
+import {workerFor} from '../worker';
 import { Room, Client } from 'colyseus';
 import { OfficeState } from '../schema/OfficeState';
 import { Agent, Office, OfficeConfig, ConversationMessage, CompletionRequest } from '@agent-office/core';
-import {adapter,models,provider,data,knowledge} from '../runtime';
+import {adapter,models,provider,knowledge} from '../runtime';
 import { ToolExecutor } from '../tools/ToolExecutor';
 import { MemoryStore, ChatLine } from '../memory/MemoryStore';
 
@@ -37,7 +39,48 @@ interface RelationshipEdge {
 }
 
 export class OfficeRoom extends Room<OfficeState> {
-    private static activeRoom: OfficeRoom | null = null;
+    private static open=new Set<string>();
+    private company!:ReturnType<typeof companies.get>;
+    private workerState='';
+    private reviewContext='';
+    private nextBreak=Date.now()+28000;
+    private breakIndex=0;
+    private workerAgent='';
+    private home(id:string){
+        const index=Array.from(this.coreAgents.keys()).indexOf(id);
+        const homes=['desks','desks','lounge','research','research','pantry','lounge'] as const;
+        return seat(homes[index],index);
+    }
+    private takeBreak(now:number){
+        if(this.resting){
+            const {id,until,activity}=this.resting;
+            const agent=this.state.agents.get(id)!;
+            if(this.running.has(id)||this.thinkingLocks.get(id)||agent.currentTask||id===this.workerAgent){
+                if(agent.action===activity)agent.action=id===this.workerAgent?'reviewing':'idle';
+                this.resting=undefined;
+                return;
+            }
+            if(this.paths.has(id))return;
+            if(now<until){agent.action=activity;return}
+            this.paths.set(id,route(agent,this.home(id),Array.from(this.coreAgents.keys()).indexOf(id)));
+            agent.action='walk';
+            this.resting=undefined;
+            return;
+        }
+        if(!this.clients.length||now<this.nextBreak||this.paths.size||this.turns.length||this.steps.size)return;
+        this.nextBreak=now+52000;
+        const ids=Array.from(this.coreAgents.keys());
+        const index=this.breakIndex++%ids.length;
+        const id=ids[index],a=this.state.agents.get(id)!;
+        const home=this.home(id);
+        if(a.action!=='idle'||a.currentTask||a.thought||a.x!==home.x||a.y!==home.y||id===this.workerAgent)return;
+        const coffee=home.y===20?home.x>15:this.breakIndex%2===1;
+        const target=seat(coffee?'pantry':'lounge',index);
+        this.resting={id,until:now+19000,activity:coffee?'coffee':'reading'};
+        this.paths.set(id,route(a,target,index));
+        a.action='walk';
+    }
+    private resting?:{id:string;until:number;activity:string};
 
     maxClients = 100;
     private office!: Office;
@@ -46,7 +89,7 @@ export class OfficeRoom extends Room<OfficeState> {
     private history: ChatLine[] = [];
     private notes: Awaited<ReturnType<MemoryStore['notes']>> = [];
     private context() {
-        return [knowledge(), ...this.notes.filter(n=>n.active).map(n=>n.kind + ': ' + n.content)].join('\n');
+        return ['Company: '+this.company.name,knowledge(this.company.root),this.reviewContext, ...this.notes.filter(n=>n.active).map(n=>n.kind + ': ' + n.content)].join('\n');
     }
     private synced = new WeakSet<Client>();
     private turns: ChatTurn[] = [];
@@ -54,7 +97,7 @@ export class OfficeRoom extends Room<OfficeState> {
     private thinkingLocks: Map<string, boolean> = new Map();
     private steps = new Set<string>();
     private running = new Set<string>();
-    private hireCount = 0; // Counter for generating unique IDs
+
     private toolExecutor = new ToolExecutor();
     private memoryStore = new MemoryStore();
     private sessionId = `session_${Date.now()}`;
@@ -65,22 +108,27 @@ export class OfficeRoom extends Room<OfficeState> {
     private audienceVotes: Record<string, number> = {};
     private currentLayout: any[] = [];
 
-    static getActiveRoom(): OfficeRoom | null {
-        return OfficeRoom.activeRoom;
-    }
-
     async onCreate(options: any) {
-        OfficeRoom.activeRoom = this;
+        this.company = companies.get(options.company ?? 'meadow');
+        if(OfficeRoom.open.has(this.company.id)) throw Error('Company already open');
+        OfficeRoom.open.add(this.company.id);
+        try { await this.initializeCompany(); }
+        catch(error){OfficeRoom.open.delete(this.company.id);throw error}
+    }
+    onAuth(_client:Client,options:any){
+        return (options?.company ?? 'meadow') === this.company.id;
+    }
+    private async initializeCompany(){
         this.autoDispose = false;
         this.setState(new OfficeState());
 
         // Initialize memory store
-        await this.memoryStore.initialize(data+'/office-memory.db');
+        await this.memoryStore.initialize(this.company.root+'/office-memory.db');
 
         this.history = await this.memoryStore.recentChat();
         this.notes = await this.memoryStore.notes();
         const config: OfficeConfig = {
-            name: options.name || 'Startup HQ',
+            name: this.company.name,
             grid: { width: 40, height: 26, tileSize: 16 },
             rooms: [],
             furniture: [],
@@ -93,7 +141,11 @@ export class OfficeRoom extends Room<OfficeState> {
         const setupCoreAgent = async (id: string, name: string, role: string) => {
             this.state.createAgent(id, name);
             const state = this.state.agents.get(id);
-            if (state) Object.assign(state, seat('desks', this.coreAgents.size));
+            if(state){
+                const homes = ['desks','desks','lounge','research','research','pantry','lounge'] as const;
+                const slot=this.coreAgents.size;
+                Object.assign(state,seat(homes[slot],slot));
+            }
 
             const coreAgent = new Agent({
                 id, name, role, avatar: 'sprite.png',
@@ -131,8 +183,52 @@ export class OfficeRoom extends Room<OfficeState> {
             this.thinkingLocks.set(id, false);
         };
 
-        await setupCoreAgent('alice', 'Alice', 'Engineer');
-        await setupCoreAgent('bob', 'Bob', 'Product Manager');
+        const initial=teamFor(this.company.id);
+        for(const [id,name,role] of initial)await setupCoreAgent(id,name,role);
+        for(const member of await this.memoryStore.staff())await setupCoreAgent(member.id,member.name,member.role);
+        const roster=()=>Object.fromEntries(Array.from(this.coreAgents,([id,a])=>[id,a.config.role]));
+        let hiring=false;
+        this.onMessage('hire',async(client,m)=>{
+            const name=typeof m?.name==='string'?m.name.trim():'';
+            const role=typeof m?.role==='string'?m.role.trim():'';
+            const id=name.toLowerCase();
+            if(hiring || this.coreAgents.size>=7 || !/^[a-zA-Z]{2,16}$/.test(name) || !role || role.length>48 || this.coreAgents.has(id) || ['user','system','team','constructor','everyone'].includes(id)){
+                client.send('staff-error','Use a unique first name and role. Up to seven teammates.');return;
+            }
+            hiring=true;
+            try{
+              await this.memoryStore.hire(id,name,role);
+              await setupCoreAgent(id,name,role);
+              this.rebuildRelationshipGraph();
+              this.broadcast('roster',roster());
+            }catch{client.send('staff-error','Could not add teammate. Refresh and retry.')}
+            finally{hiring=false}
+        });
+        const worker=workerFor(this.company.id);
+        const syncWorker=()=>{
+            if(!worker)return;
+            const state=worker.status(),snapshot=JSON.stringify(state);
+            if(this.workerState===snapshot)return;
+            this.workerState=snapshot;
+            const active=({fetching:'leo',checking:'nia',triage:'bob'} as Record<string,string>)[state.phase]||'';
+            if(this.workerAgent && this.workerAgent!==active){
+                const prev=this.state.agents.get(this.workerAgent);
+                if(prev?.action==='reviewing')prev.action='idle';
+            }
+            this.workerAgent=active;
+            const reviewer=this.state.agents.get(active);
+            if(reviewer && reviewer.action==='idle')reviewer.action='reviewing';
+            this.reviewContext=state.reports[0]?'Static review evidence only, not a build or a test run: '+JSON.stringify(state.reports[0]).slice(0,1900):'';
+            this.broadcast('worker',state);
+        };
+        if(worker){
+            syncWorker();
+            this.clock.setInterval(syncWorker,5000);
+            this.onMessage('worker', (client,action)=>{
+                try{worker.command(action);syncWorker();client.send('worker',worker.status())}
+                catch{client.send('worker-error','Worker unavailable. Please retry.')}
+            });
+        }
         this.rebuildRelationshipGraph();
         const savedLayout = await this.memoryStore.loadLayout('default');
         this.currentLayout = Array.isArray(savedLayout) ? savedLayout : [];
@@ -145,6 +241,15 @@ export class OfficeRoom extends Room<OfficeState> {
 
         this.onMessage('chat', (client, message) => {
             if(typeof message?.text !== 'string' || !message.text.trim() || message.text.length>1500) return;
+            if(worker && /^(?:please )?(?:run|start) (?:the |a )?meadow (?:review|scan|check)[.!]?$/i.test(message.text.trim())){
+                this.publish({sender:'User',text:message.text.trim()});
+                try{
+                    const status=worker.command('review');
+                    syncWorker();
+                    this.speak('nia',status.paused?'Review queued. Resume checks in Tasks to run it.':'Review queued on the Mac. You can follow it in Tasks.');
+                }catch{this.speak('nia','I couldn’t queue a review. Check the worker connection.')}
+                return;
+            }
             this.receiveChat(message.text.trim(), client);
         });
 
@@ -182,6 +287,8 @@ export class OfficeRoom extends Room<OfficeState> {
                 this.synced.add(client);
                 client.send('chat-history', this.history);
             }
+            client.send('roster',roster());
+            if(worker)client.send('worker',worker.status());
             client.send('notes', this.notes);
             client.send('runtime',{ model: models.chat, provider, models });
             client.send('tasks-sync',await this.memoryStore.getTasks());
@@ -191,7 +298,8 @@ export class OfficeRoom extends Room<OfficeState> {
         });
         this.onMessage('assign-task', async (client,message)=>{
             const title=message?.title;
-            const id=message?.agentId || this.autoAssignAgent();
+            const preferred=typeof title==='string'?recipients(title,Array.from(this.coreAgents.values(),a=>a.config),false)[0]:undefined;
+            const id=message?.agentId || preferred || this.autoAssignAgent();
             const agent=this.coreAgents.get(id), state=this.state.agents.get(id);
             if (!agent || !state || typeof title!=='string' || !title.trim() || title.length>1500) return;
             if (!models.task || this.turns.length || this.running.has(id) || this.thinkingLocks.get(id) || (provider==='ollama' && (this.running.size || Array.from(this.thinkingLocks.values()).some(Boolean)))) {
@@ -269,6 +377,8 @@ export class OfficeRoom extends Room<OfficeState> {
             for (const id of ids) {
                 const index = team.findIndex(a => a.id === id);
                 const state = this.state.agents.get(id)!;
+                if(this.resting?.id===id)this.resting=undefined;
+                this.nextBreak=Date.now()+180000;
                 const path = route(state, seat(zone, index), index);
                 this.paths.set(id, path);
                 state.action = path.length ? 'walk' : 'idle';
@@ -376,6 +486,7 @@ export class OfficeRoom extends Room<OfficeState> {
         this.state.officeTime = new Date().toISOString();
 
         this.advanceOffice();
+        this.takeBreak(Date.now());
         if (this.turns.length) {
             if (!this.running.size && !Array.from(this.thinkingLocks.values()).some(Boolean)) {
                 void this.answer(this.turns.shift()!);
@@ -489,80 +600,8 @@ export class OfficeRoom extends Room<OfficeState> {
                                     targetId
                                 );
                             }
-                        } else if (decision.toolCall.name === 'hire_agent') {
-                            // ─── DYNAMIC AGENT HIRING ───
-                            const hireParams = decision.toolCall.params;
-                            const hireName = hireParams.name || ['Charlie', 'Diana', 'Eve', 'Frank', 'Grace'][this.hireCount % 5];
-                            const hireRole = hireParams.role || 'Intern';
-                            const hireId = `hire_${this.sessionId}_${this.hireCount}`;
-
-                            if (this.hireCount < 5 && !this.coreAgents.has(hireId)) {
-                                // Enter along the central aisle.
-                                const spawnX = 20;
-                                const spawnY = 11;
-
-                                this.state.createAgent(hireId, hireName);
-                                const hireState = this.state.agents.get(hireId);
-                                if (hireState) {
-                                    hireState.x = spawnX;
-                                    hireState.y = spawnY;
-                                    const index = this.coreAgents.size;
-                                    this.paths.set(hireId, route(hireState, seat('desks', index), index));
-                                }
-
-                                const hireAgent = new Agent({
-                                    id: hireId, name: hireName, role: hireRole, avatar: 'sprite.png',
-                                    inference: {
-                                        provider: provider as 'ollama' | 'openai',
-                                        model: models.round,
-                                        systemPrompt: `You are ${hireName}, a ${hireRole} who just joined the team at a virtual office. You were hired by ${coreAgent.config.name}. Be enthusiastic, helpful, and eager to learn. Introduce yourself to your colleagues. Keep thoughts SHORT.`,
-                                    },
-                                    personality: {
-                                        traits: { openness: 0.9, conscientiousness: 0.7, extraversion: 0.8, agreeableness: 0.9, neuroticism: 0.2 },
-                                        communicationStyle: hireRole.includes('Design') ? 'creative' : 'casual',
-                                        workHours: { start: '09:00', end: '17:00' },
-                                        breakFrequency: 90
-                                    },
-                                    capabilities: [
-                                        { name: 'web_search', description: 'Search the web' },
-                                        { name: 'write_note', description: 'Write a note' },
-                                        { name: 'create_task', description: 'Create a task for the team' }
-                                    ],
-                                    memory: { shortTermLimit: 50 }
-                                });
-
-                                hireAgent.setInferenceAdapter(adapter);
-                                await hireAgent.initialize();
-                                this.coreAgents.set(hireId, hireAgent);
-                                this.thinkingLocks.set(hireId, false);
-
-                                this.hireCount++;
-                                this.rebuildRelationshipGraph();
-
-                                this.broadcast('chat', {
-                                    sender: '🏢 Office',
-                                    text: `🎉 ${coreAgent.config.name} hired ${hireName} as ${hireRole}! Welcome to the team!`
-                                });
-                                this.emitHighlight(
-                                    'hiring',
-                                    `${hireName} joined the team`,
-                                    `${coreAgent.config.name} hired ${hireName} (${hireRole}).`,
-                                    hireId
-                                );
-
-                                // Give the hiring agent a memory of the hire
-                                coreAgent.addMemory({
-                                    content: `I hired ${hireName} as a ${hireRole}. They just joined the team.`,
-                                    type: 'achievement',
-                                    timestamp: this.state.officeTime,
-                                    importance: 0.9
-                                });
-                            } else if (this.hireCount >= 5) {
-                                this.broadcast('chat', {
-                                    sender: '🏢 Office',
-                                    text: `⚠️ ${coreAgent.config.name} tried to hire but the office is full! (Max 7 agents)`
-                                });
-                            }
+                        } else if(decision.toolCall.name==='hire_agent'){
+                            this.speak(id,'You can add a teammate from Team.');
                         } else {
                             const result = await this.toolExecutor.execute(
                                 decision.toolCall.name,
@@ -866,7 +905,7 @@ export class OfficeRoom extends Room<OfficeState> {
 
     async onDispose() {
         console.log("room", this.roomId, "disposing... saving memories");
-        OfficeRoom.activeRoom = null;
+        if(this.company)OfficeRoom.open.delete(this.company.id);
         // Persist all agent memories on shutdown
         for (const [id, agent] of this.coreAgents) {
             await this.memoryStore.saveMemories(id, agent.memories, this.sessionId);

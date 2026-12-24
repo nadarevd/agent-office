@@ -33,7 +33,7 @@ export const adapter = cloud
     )
   : new OllamaAdapter(base, Number(process.env.OFFICE_CONTEXT || 4096));
 
-export function knowledge() {
-  const file = resolve(data, 'knowledge.md');
+export function knowledge(root=data) {
+  const file = resolve(root, 'knowledge.md');
   return existsSync(file) ? readFileSync(file, 'utf8').slice(0, 6000) : '';
 }

@@ -50,6 +50,7 @@ export class MemoryStore {
             CREATE INDEX IF NOT EXISTS idx_memories_agent ON memories(agent_id);
             CREATE INDEX IF NOT EXISTS idx_memories_importance ON memories(importance DESC);
 
+            CREATE TABLE IF NOT EXISTS staff (id TEXT PRIMARY KEY, name TEXT NOT NULL, role TEXT NOT NULL);
             CREATE TABLE IF NOT EXISTS office_notes (
                 id INTEGER PRIMARY KEY AUTOINCREMENT,
                 kind TEXT NOT NULL,
@@ -171,6 +172,14 @@ export class MemoryStore {
             timestamp: s.timestamp,
             importance: s.importance
         }));
+    }
+
+    async staff(){
+        return this.db!.all<{id:string,name:string,role:string}[]>('SELECT * FROM staff ORDER BY rowid')
+    }
+
+    async hire(id:string,name:string,role:string){
+        await this.db!.run('INSERT INTO staff(id,name,role) VALUES (?,?,?)',[id,name,role]);
     }
 
     async notes() {

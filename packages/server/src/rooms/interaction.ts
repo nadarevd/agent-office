@@ -2,11 +2,11 @@ export type Zone = 'meeting' | 'desks' | 'research' | 'pantry' | 'lounge';
 type Point = { x: number; y: number };
 
 export const places: Record<Zone, { label: string; x: number[]; y: number }> = {
-    meeting: { label: 'meeting room', x: [5, 10, 4, 11, 6, 9, 7], y: 8 },
-    desks: { label: 'desks', x: [17, 22, 16, 23, 18, 21, 19], y: 8 },
-    research: { label: 'research area', x: [30, 35, 29, 36, 31, 34, 32], y: 8 },
-    pantry: { label: 'pantry', x: [6, 10, 5, 11, 7, 9, 8], y: 20 },
-    lounge: { label: 'lounge', x: [21, 26, 20, 27, 22, 25, 23], y: 20 },
+    meeting: { label: 'meeting room', x: [5, 10, 2, 7, 12, 4, 9], y: 8 },
+    desks: { label: 'desks', x: [17, 22, 14, 20, 25, 16, 23], y: 8 },
+    research: { label: 'research area', x: [29, 35, 33, 31, 37, 30, 38], y: 8 },
+    pantry: { label: 'pantry', x: [6, 10, 2, 12, 4, 8, 13], y: 20 },
+    lounge: { label: 'lounge', x: [21, 26, 24, 18, 28, 20, 30], y: 20 },
 };
 
 export function destination(text: string): Zone | undefined {
@@ -55,6 +55,8 @@ export function recipients(text: string, team: { id: string; name: string }[], m
     const named = team.filter(person => words.includes(person.name.toLowerCase())).map(person => person.id);
     if (named.length) return named;
     if (moving || /^(?:hey |hi |hello )?(?:everyone|team|both of you)\b/i.test(text)) return team.map(person => person.id);
+    for(const [id,pattern] of [['maya',/\b(?:design|typography|layout|mockup)\b/i],['nia',/\b(?:qa|tests?|regression)\b/i],['leo',/\b(?:infrastructure|server|docker|deployment)\b/i]] as const)
+        if(team.some(a=>a.id===id)&&pattern.test(text))return [id];
     if (/\b(?:product|roadmap|prioriti[sz]e|strategy|metrics|pricing|users?)\b/i.test(text)) return ['bob'];
     if (/\b(?:code|swift|engineering|debug|bug|build|implement|test)\b/i.test(text)) return ['alice'];
     return [team.find(person => person.name === previous)?.id ?? 'alice'];

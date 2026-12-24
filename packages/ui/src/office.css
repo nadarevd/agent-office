@@ -277,3 +277,117 @@ button:focus-visible {
     z-index: 3;
   }
 }
+header {
+  z-index: 2;
+}
+section {
+  z-index: 3;
+}
+.company {
+  background: #393553;
+  max-width: 35vw;
+  min-height: 36px;
+  font-weight: bold;
+  cursor: pointer;
+  font-size: 15px;
+}
+.new-company {
+  position: absolute;
+  top: 55px;
+  left: 0;
+  width: min(300px, 88vw);
+  padding: 14px;
+  box-sizing: border-box;
+  background: var(--base);
+  border: 2px solid var(--rim);
+  box-shadow: 0 4px 18px #18162860;
+  border-radius: 10px;
+  font: 15px system-ui;
+}
+.new-company input {
+  margin-bottom: 10px;
+}
+summary {
+  cursor: pointer;
+  color: var(--gold);
+  font-weight: 600;
+  padding: 10px 0;
+}
+.reviews details {
+  border-top: 1px solid #504965;
+  margin-top: 10px;
+}
+.finding {
+  padding: 8px 0;
+  border-top: 1px solid #504965;
+}
+.finding small {
+  margin-top: 4px;
+  font: 12px/1.4 monospace;
+}
+.speech {
+  --fill: #f2f1f0;
+  --tile: #c7c4c6;
+  border: 0;
+  padding: 0;
+  border-radius: 9px;
+  max-width: min(280px, 88vw);
+  box-shadow:
+    inset 0 2px #ffffffa0,
+    inset 0 -3px #0001,
+    0 2px #211e3644;
+  background: var(--fill);
+  color: #1c1929;
+  font: 400 15px/1.28 system-ui;
+  align-items: stretch;
+}
+.speech:not([hidden]) {
+  display: flex;
+}
+.speech.cool {
+  --fill: #a6ebff;
+  --tile: #50cdf1;
+}
+.speech img {
+  width: 32px;
+  height: 32px;
+  image-rendering: pixelated;
+  object-fit: cover;
+  object-position: 50% 46%;
+  align-self: center;
+  flex-shrink: 0;
+  background: var(--tile);
+  border-radius: 9px 0 0 9px;
+}
+.speech div {
+  border-left: 2px solid #ffffffa0;
+  padding: 6px 9px;
+}
+.speech:after {
+  background: var(--fill);
+  border: 0;
+  bottom: -3px;
+}
+.aside-action {
+  opacity: 0.87;
+  font-style: italic;
+  font-size: 14px;
+}
+.aside-action b {
+  font-style: normal;
+}
+.pet img {
+  object-fit: contain;
+}
+@media (max-width: 420px) {
+  header {
+    gap: 3px;
+  }
+  .company {
+    max-width: 33vw;
+    padding: 0 4px;
+  }
+  header button {
+    font-size: 11px;
+  }
+}

@@ -32,7 +32,20 @@ export class OllamaAdapter implements InferenceAdapter {
         return response;
     }
 
+    // Rooms share this adapter. A stream owns the slot until its last chunk or cancellation.
+    private tail = Promise.resolve();
+    private async acquire() {
+        const previous = this.tail;
+        let release!: () => void;
+        this.tail = new Promise<void>(resolve => {release = resolve});
+        await previous;
+        return release;
+    }
     async complete(request: CompletionRequest): Promise<CompletionResponse> {
+        const release = await this.acquire();
+        try { return await this.completeOnce(request); } finally { release(); }
+    }
+    private async completeOnce(request: CompletionRequest): Promise<CompletionResponse> {
         const start = Date.now();
         const response = await this.post(request, false);
         const data = await response.json();
@@ -58,6 +71,10 @@ export class OllamaAdapter implements InferenceAdapter {
     }
 
     async *stream(request: CompletionRequest): AsyncIterable<string> {
+        const release = await this.acquire();
+        try { yield* this.readStream(request); } finally { release(); }
+    }
+    private async *readStream(request: CompletionRequest): AsyncIterable<string> {
         const response = await this.post(request, true);
         if (!response.body) throw new Error("No response body for stream.");
 

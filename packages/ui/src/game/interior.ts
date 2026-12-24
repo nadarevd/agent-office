@@ -139,6 +139,20 @@ export function interior(c: CanvasRenderingContext2D) {
     }
   }
   function windowPane(x: number, y: number, w: number) {
+    if (y > 200) {
+      box(x, y, w, 33, "#bdc9d3");
+      // Glazed interior partition looking onto the central aisle.
+      floor(x + 3, y + 3, w - 6, 26, "#d6c6bb");
+      for (let i = 6; i < w - 10; i += 16) r(x + i, y + 13, 8, 2, "#ac927f");
+      r(x + 3, y + 3, w - 6, 26, "#ade0f648");
+      for (let i = 6; i < w - 10; i += 23) {
+        for (let j = 0; j < 8; j++)
+          r(x + i + 7 - j, y + j + 5, 2, 1, "#ffffff9a");
+        if (i + 16 < w - 4) r(x + i + 16, y + 2, 3, 28, ink);
+      }
+      box(x - 2, y + 29, w + 4, 6, cream);
+      return;
+    }
     box(x, y, w, 33, "#7fa6e0");
     r(x + 3, y + 12, w - 6, 14, "#efb3ac");
     r(x + 3, y + 19, w - 6, 8, "#ffd395");
