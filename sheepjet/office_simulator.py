@@ -24,7 +24,7 @@ if WATCH and not re.fullmatch(r"[0-9A-Fa-f-]{36}", WATCH):
 def simctl(*args, timeout=12):
     return subprocess.check_output(
         ["/usr/bin/xcrun", "simctl", *args],
-        env=ENV, stderr=subprocess.DEVNULL, timeout=timeout
+        env=ENV, stderr=subprocess.PIPE, timeout=timeout
     )
 
 
@@ -84,7 +84,13 @@ def serve(request):
             request.unlink(missing_ok=True)
             return
         result = operate(payload)
-    except (OSError, ValueError, KeyError, TypeError, StopIteration, subprocess.SubprocessError):
+    except subprocess.CalledProcessError as error:
+        command = error.cmd[1:3] if isinstance(error.cmd, list) else []
+        detail = (error.stderr or b"").decode(errors="replace").strip().splitlines()[-1:]
+        print(f"Bridge subprocess failed: {command}, exit {error.returncode}, {detail}", flush=True)
+        result = {"error": "The Office simulator could not complete the requested operation."}
+    except (OSError, ValueError, KeyError, TypeError, StopIteration, subprocess.SubprocessError) as error:
+        print(f"Bridge operation failed: {type(error).__name__}: {str(error)[:200]}", flush=True)
         result = {"error": "The Office simulator could not complete the requested operation."}
     if request.exists():
         with tempfile.NamedTemporaryFile(mode="w", dir=ROOT, delete=False) as response:
